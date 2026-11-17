@@ -198,5 +198,10 @@
     "reason": "konten terlalu tipis (23 char)",
     "sourceUrl": "https://bantaragung.com/ba-4027238959124668796/",
     "at": "2026-11-13T22:30:03.851Z"
+  },
+  "ba-4026222460042241659": {
+    "reason": "konten terlalu tipis (22 char)",
+    "sourceUrl": "https://bantaragung.com/ba-4026222460042241659/",
+    "at": "2026-11-17T00:45:58.175Z"
   }
 }
