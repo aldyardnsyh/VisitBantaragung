@@ -1,5 +1,8 @@
 name: sync-berita
 
+# Sumber data tunggal: halaman Facebook resmi visitbantaragung.
+# Instagram desa terhubung ke halaman FB yang sama, sehingga foto/reel IG ikut
+# muncul di timeline FB. Crawler tidak lagi memakai WordPress bantaragung.com.
 on:
   schedule:
     # Tiap 3 hari pukul 00:02 WIB (17:02 UTC hari sebelumnya).
@@ -16,12 +19,28 @@ on:
     # 00:02 WIB  -> 17:02 UTC (hari sebelumnya)  -> "2 17 */3 * *"
     - cron: "2 17 */3 * *"
   workflow_dispatch:
+    # Tombol "Sinkronkan berita" di dasbor admin memakai dispatch tanpa input,
+    # jadi semua input di bawah harus punya nilai default yang aman.
+    inputs:
+      dry_run:
+        description: "Dry-run: ambil & laporkan kandidat saja, tanpa menulis/menulis ulang"
+        type: boolean
+        default: false
+      max_per_run:
+        description: "Maks artikel baru diproses per run (default 6)"
+        type: string
+        default: "6"
+      lookback_days:
+        description: "Jendela lookback pagination dalam hari (default 45)"
+        type: string
+        default: "45"
 
-# Cegah run tumpang-tindih (jadwal vs dispatch manual): run baru membatalkan
-# run lama yang masih jalan, agar tidak double-push.
+# Cegah run tumpang-tindih (jadwal vs tombol admin vs dispatch manual).
+# cancel-in-progress: false -> run yang sedang menulis/menulis ulang tidak
+# dibunuh di tengah jalan; run baru menunggu antrean (maks. 30 menit).
 concurrency:
   group: sync-berita
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -29,21 +48,35 @@ permissions:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    # Rewrite 1 artikel bisa makan 3-5 menit (4x retry + backoff); antrean 5-6
+    # Rewrite 1 artikel bisa makan 3-5 menit (retry + backoff); antrean 5-6
     # artikel pernah bikin step crawl jalan >15 menit. Batas eksplisit agar run
     # gagal-jelas (timeout) bukan menggantung/cancel misterius.
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Rebase saat commit butuh riwayat, bukan shallow clone depth 1.
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
           node-version: 20
 
+      - name: Validasi konfigurasi
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "Mode dry-run: rewrite AI dilewati, secret LLM tidak wajib."
+            exit 0
+          fi
+          if [ -z "$LLM_API_KEY" ]; then
+            echo "::error::Secret LLM_API_KEY belum diisi. Sync dibatalkan agar tidak menerbitkan artikel cleaned tanpa rewrite AI."
+            exit 1
+          fi
+
       - name: Crawl berita Facebook
-        # pipefail: kegagalan crawl (exit 1 dari stage-gate) wajib menggagalkan step,
-        # bukan tertutup exit 0 dari tee.
-        run: set -o pipefail; node scripts/sync/crawl-fb.js 2>&1 | tee "$RUNNER_TEMP/sync.log"
         env:
           # Rewrite AI. Provider (openagentic) free tier saat ini hanya
           # melayani deepseek-v4.1-flash-free.
@@ -53,7 +86,34 @@ jobs:
           LLM_NO_THINKING: "1"
           # Maks artikel terbit per run (terbaru dulu). Backlog lama terkuras
           # bertahap tiap run 3-harian; melindungi kuota FREE & timeout 30 mnt.
-          FB_MAX_PER_RUN: "6"
+          FB_MAX_PER_RUN: ${{ inputs.max_per_run || '6' }}
+          FB_LOOKBACK_DAYS: ${{ inputs.lookback_days || '45' }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -o pipefail
+          : > "$RUNNER_TEMP/sync.log"
+          args=""
+          if [ "$DRY_RUN" = "true" ]; then args="--dry-run"; fi
+          for attempt in 1 2; do
+            echo "::group::Crawl attempt $attempt"
+            set +e
+            node scripts/sync/crawl-fb.js $args 2>&1 | tee -a "$RUNNER_TEMP/sync.log"
+            code=${PIPESTATUS[0]}
+            set -e
+            echo "::endgroup::"
+            if [ "$code" -eq 0 ]; then
+              exit 0
+            fi
+            # Hanya gangguan provider AI yang layak diulang setelah jeda.
+            # Kegagalan FB (dinding login/markup berubah) tidak akan membaik
+            # dalam 3 menit, jadi langsung diteruskan agar run cepat merah.
+            if [ "$attempt" -eq 1 ] && [ "$DRY_RUN" != "true" ] && grep -qE "gate-model|LLM HTTP (429|5[0-9][0-9])" "$RUNNER_TEMP/sync.log"; then
+              echo "::warning::Provider AI sedang gangguan (transien). Menunggu 3 menit lalu mencoba sekali lagi."
+              sleep 180
+              continue
+            fi
+            exit "$code"
+          done
 
       # Commit & push hasil sync memakai GITHUB_TOKEN (built-in, tanpa action pihak ketiga
       # yang rawan gagal resolve). Trigger Vercel rebuild lewat push ke main.
@@ -61,7 +121,7 @@ jobs:
       # (ada artikel gagal rewrite); pull --rebase dulu agar tidak race dengan push manual.
       - name: Commit & push hasil sync
         id: commit
-        if: always()
+        if: always() && inputs.dry_run != true
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -69,12 +129,13 @@ jobs:
           if git diff --cached --quiet; then
             echo "tidak ada perubahan konten"
             echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            git commit -m "chore: sync berita [skip ci]"
-            git pull --rebase --autostash origin main
-            git push origin main
-            echo "changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          git commit -m "chore: sync berita otomatis (FB)"
+          git pull --rebase --autostash origin main
+          git push origin main
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
 
       # Deploy hook opsional. Push ke main sudah memicu Vercel bila integrasi
       # Git aktif; hook ini memastikan rebuild tetap jalan walau commit bot
@@ -96,15 +157,29 @@ jobs:
             echo "::warning::Deploy hook gagal (HTTP $code). Artikel tetap tersimpan; chatbot menyusul saat deploy berikutnya."
           fi
 
+      - name: Simpan log crawl
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sync-log
+          path: ${{ runner.temp }}/sync.log
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Ringkasan sync
         if: always()
         run: |
           {
             echo "### Hasil sync-berita"
             echo ""
+            echo "- Trigger: \`${{ github.event_name }}\`"
+            echo "- Mode: ${{ inputs.dry_run && 'dry-run' || 'rewrite' }}"
+            echo "- Maks/run: ${{ inputs.max_per_run || '6' }}, lookback: ${{ inputs.lookback_days || '45' }} hari"
+            echo "- Commit: ${{ steps.commit.outputs.changed == 'true' && format('`{0}`', steps.commit.outputs.sha) || 'tidak ada perubahan' }}"
+            echo ""
             echo '```'
             # Tampilkan baris yang menjelaskan hasil, bukan sekadar ekor log:
             # FATAL (gate mana yang gagal), artikel gagal/skip, dan rekap done.
-            grep -E "FATAL|rewrite gagal|\[fb\] lewati|added fb-|done\.|gate-fb|tidak ada postingan|gate-model\] OK" "$RUNNER_TEMP/sync.log" 2>/dev/null | tail -n 20 || echo "(log crawl tidak tersedia)"
+            grep -E "FATAL|rewrite gagal|\[fb\] lewati|added fb-|done\.|gate-fb|tidak ada postingan|gate-model\] OK" "$RUNNER_TEMP/sync.log" 2>/dev/null | tail -n 30 || echo "(log crawl tidak tersedia)"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
