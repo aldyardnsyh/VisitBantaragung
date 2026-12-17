@@ -169,17 +169,27 @@ jobs:
       - name: Ringkasan sync
         if: always()
         run: |
+          coverage="tidak diketahui"
+          if [ -f "$RUNNER_TEMP/sync.log" ]; then
+            if grep -q "fallback SSR" "$RUNNER_TEMP/sync.log"; then
+              coverage="SSR terbatas (GraphQL diblokir dari IP runner cloud: post timeline terbaru + reel)"
+              echo "::warning::GraphQL FB tidak tersedia dari runner cloud; cakupan dibatasi SSR. Untuk cakupan penuh jalankan dari IP rumah (self-hosted runner)."
+            else
+              coverage="GraphQL penuh"
+            fi
+          fi
           {
             echo "### Hasil sync-berita"
             echo ""
             echo "- Trigger: \`${{ github.event_name }}\`"
             echo "- Mode: ${{ inputs.dry_run && 'dry-run' || 'rewrite' }}"
             echo "- Maks/run: ${{ inputs.max_per_run || '6' }}, lookback: ${{ inputs.lookback_days || '45' }} hari"
+            echo "- Cakupan: $coverage"
             echo "- Commit: ${{ steps.commit.outputs.changed == 'true' && format('`{0}`', steps.commit.outputs.sha) || 'tidak ada perubahan' }}"
             echo ""
             echo '```'
             # Tampilkan baris yang menjelaskan hasil, bukan sekadar ekor log:
             # FATAL (gate mana yang gagal), artikel gagal/skip, dan rekap done.
-            grep -E "FATAL|rewrite gagal|\[fb\] lewati|added fb-|done\.|gate-fb|tidak ada postingan|gate-model\] OK" "$RUNNER_TEMP/sync.log" 2>/dev/null | tail -n 30 || echo "(log crawl tidak tersedia)"
+            grep -E "FATAL|rewrite gagal|\[fb\] lewati|\[fb\] graphql|\[fb\] fallback SSR|added fb-|done\.|gate-fb|tidak ada postingan|gate-model\] OK" "$RUNNER_TEMP/sync.log" 2>/dev/null | tail -n 30 || echo "(log crawl tidak tersedia)"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
