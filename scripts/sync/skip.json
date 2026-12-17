@@ -243,5 +243,30 @@
     "reason": "duplikat ba-4010596315074766705",
     "sourceUrl": "https://web.facebook.com/reel/4536001143307757",
     "at": "2026-12-17T05:05:29.804Z"
+  },
+  "fb-1950376166337770": {
+    "reason": "caption kosong/terlalu pendek (35 char)",
+    "sourceUrl": "https://www.facebook.com/reel/1138714882326255/",
+    "at": "2026-12-17T05:29:48.222Z"
+  },
+  "fb-3676577032511316": {
+    "reason": "caption kosong/terlalu pendek (22 char)",
+    "sourceUrl": "https://www.facebook.com/reel/1809237813528406/",
+    "at": "2026-12-17T05:29:48.225Z"
+  },
+  "fb-122221884374528381": {
+    "reason": "duplikat ba-4018216930646118371",
+    "sourceUrl": "https://www.facebook.com/visitbantaragung/posts/pfbid0bB4zv1Jy9nV99EuBzqfGR4JhRqhRFiiqp8ZNfQgRZoH54Rf2e5kLVVwh5rapWGCBl",
+    "at": "2026-12-17T05:29:48.227Z"
+  },
+  "fb-122221559432528381": {
+    "reason": "duplikat ba-4017358272092850184",
+    "sourceUrl": "https://www.facebook.com/visitbantaragung/posts/pfbid0uGgs3r4uiGvFr1TpyJwwrAtYpQ63BdW1A8dbZyz5xMRTeFKfaXjS4TE4SUU26bBfl",
+    "at": "2026-12-17T05:29:48.228Z"
+  },
+  "fb-1595152475984524": {
+    "reason": "duplikat ba-4020771465175170866",
+    "sourceUrl": "https://www.facebook.com/reel/2564843133928012/",
+    "at": "2026-12-17T05:29:48.230Z"
   }
 }

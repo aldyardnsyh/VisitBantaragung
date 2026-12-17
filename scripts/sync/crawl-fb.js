@@ -6,12 +6,15 @@
 // pengunjung yang belum login.
 //
 // Yang bisa diambil tanpa login (terbukti dari uji langsung):
-//   - Halaman utama: 1 postingan terbaru (album foto, caption, gambar, tanggal).
-//   - Tab /reels/: 10 reel terbaru (caption, thumbnail, URL video, tanggal).
-//   - Tab lain: hanya gambar grid tanpa metadata postingan.
-// Dinding login yang muncul saat scroll adalah gating sisi klien; HTML awal
-// tetap berisi postingan. Karena tidak ada pagination anonim, crawl dijadwalkan
-// sering (harian) agar postingan baru selalu tertangkap di jendela yang tersedia.
+//   - GraphQL anonim (POST /api/graphql) untuk pagination timeline:
+//     ProfileCometTimelineFeedQuery + ProfileCometTimelineFeedRefetchQuery.
+//     Satu halaman berisi beberapa postingan (bukan hanya 1 post terbaru),
+//     jadi postingan yang terbit di hari yang sama (mis. seri prestasi) ikut
+//     terbaca semua. Butuh cookie datr + token lsd/jazoest dari HTML halaman
+//     dan header Sec-Fetch same-origin; cursor dari HTML SSR tidak valid untuk
+//     refetch, harus memakai end_cursor dari response query awal.
+//   - Fallback bila GraphQL gagal: halaman utama (1 postingan terbaru) dan
+//     tab /reels/ (10 reel terbaru) dari HTML SSR.
 //
 // Tidak butuh secret. Gagal ambil / tidak ada data = exit 1 (gate jujur).
 
@@ -27,6 +30,12 @@ const NO_REWRITE_FLAG = process.argv.includes("--no-rewrite");
 
 const FB_PAGE = process.env.FB_PAGE || "visitbantaragung";
 const FB_LIMIT = Math.max(1, parseInt(process.env.FB_MAX_PER_RUN || "5", 10) || 5);
+// Jendela pagination: berhenti saat postingan sudah lebih tua dari
+// (tanggal artikel terbaru di repo - FB_LOOKBACK_DAYS hari). Memberi buffer
+// untuk menutup celah upload yang terlewat, tanpa menarik seluruh arsip.
+const FB_LOOKBACK_DAYS = Math.max(1, parseInt(process.env.FB_LOOKBACK_DAYS || "45", 10) || 45);
+const FB_MAX_PAGES = Math.max(1, parseInt(process.env.FB_MAX_PAGES || "20", 10) || 20);
+const FB_GRAPHQL = process.env.FB_GRAPHQL !== "0";
 const BASE = `https://www.facebook.com/${FB_PAGE}`;
 const SINCE_ARG = (() => {
   const i = process.argv.indexOf("--since");
@@ -172,6 +181,7 @@ function parsePosts(html, page) {
       walk(node.attachments || [], 0, (o) => {
         if (typeof o.first_frame_thumbnail === "string") images.push(o.first_frame_thumbnail);
         if (typeof o.image?.uri === "string") images.push(o.image.uri);
+        if (typeof o.photo_image?.uri === "string") images.push(o.photo_image.uri);
         if (typeof o.preferred_thumbnail?.image?.uri === "string") images.push(o.preferred_thumbnail.image.uri);
         if (typeof o.browser_native_hd_url === "string") videos.push(o.browser_native_hd_url);
         else if (typeof o.browser_native_sd_url === "string") videos.push(o.browser_native_sd_url);
@@ -189,12 +199,322 @@ function parsePosts(html, page) {
       timestamp: Number(first.creation_time),
       date: wibDate(first.creation_time),
       caption,
-      images: [...new Set(images)],
+      images: uniqueImages(images),
       video: videos[0] || "",
       isVideo: isVideo || videos.length > 0,
     });
   }
   return posts;
+}
+
+function uniqueImages(list) {
+  const seen = new Set();
+  const out = [];
+  for (const u of list) {
+    if (typeof u !== "string" || !u) continue;
+    let key = u;
+    try {
+      key = new URL(u).pathname.split("/").pop() || u;
+    } catch {
+      // pakai URL apa adanya
+    }
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(u);
+  }
+  return out;
+}
+
+function mergePost(map, post) {
+  const cur = map.get(post.id);
+  if (!cur) {
+    map.set(post.id, { ...post, images: uniqueImages(post.images || []) });
+    return;
+  }
+  if ((post.caption || "").length > (cur.caption || "").length) cur.caption = post.caption;
+  if (!cur.permalink && post.permalink) cur.permalink = post.permalink;
+  if (!cur.video && post.video) cur.video = post.video;
+  cur.isVideo = cur.isVideo || post.isVideo;
+  if (!cur.timestamp) {
+    cur.timestamp = post.timestamp;
+    cur.date = post.date;
+  }
+  cur.images = uniqueImages([...(cur.images || []), ...(post.images || [])]);
+}
+
+// --- GraphQL anonim (pagination timeline) -----------------------------------
+
+function parseJsonObjectAt(text, start) {
+  let depth = 0;
+  let inStr = false;
+  let esc = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === "\\") esc = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') inStr = true;
+    else if (ch === "{") depth++;
+    else if (ch === "}") {
+      depth--;
+      if (!depth) {
+        try {
+          return JSON.parse(text.slice(start, i + 1));
+        } catch {
+          return null;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function extractGraphqlBootstrap(html) {
+  const qIdx = html.indexOf('"queryName":"ProfileCometTimelineFeedQuery"');
+  if (qIdx < 0) throw new Error("query ProfileCometTimelineFeedQuery tidak ada di HTML");
+  const from = Math.max(0, qIdx - 12000);
+  const before = html.slice(from, qIdx);
+  const qm = [...before.matchAll(/"queryID":"(\d+)"/g)].pop();
+  const vIdx = before.lastIndexOf('"variables":');
+  if (!qm || vIdx < 0) throw new Error("queryID/variables tidak ditemukan");
+  const braceIdx = before.indexOf("{", vIdx);
+  if (braceIdx < 0) throw new Error("objek variables tidak ditemukan");
+  const vars = parseJsonObjectAt(html, from + braceIdx);
+  if (!vars || typeof vars !== "object") throw new Error("parse variables gagal");
+  const lsd = (html.match(/"lsd":\{"name":"lsd","value":"([^"]+)"/) || [])[1];
+  if (!lsd) throw new Error("token lsd tidak ditemukan");
+  return {
+    initDocId: qm[1],
+    vars,
+    lsd,
+    jazoest: (html.match(/"jazoest":\{"name":"jazoest","value":"(\d+)"/) || [])[1] || "",
+    spinR: (html.match(/"__spin_r":(\d+)/) || [])[1] || "",
+    spinT: (html.match(/"__spin_t":(\d+)/) || [])[1] || "",
+    ccg: (html.match(/"connectionClass":"([A-Z_]+)"/) || [])[1] || "EXCELLENT",
+    cometReq: (html.match(/__comet_req=(\d+)/) || [])[1] || "15",
+  };
+}
+
+// doc_id query refetch berubah seiring deploy FB; cari di bundle JS yang
+// direferensikan halaman (modul RelayOperation menyimpan doc_id di exports).
+async function discoverRefetchDocId(html, cookie) {
+  const urls = new Set();
+  for (const m of html.matchAll(/(?:src|href)="(https:\/\/static\.xx\.fbcdn\.net\/rsrc\.php\/[^"]+)"/g)) {
+    urls.add(m[1].replace(/&amp;/g, "&"));
+  }
+  for (const m of html.matchAll(/"(https:\/\/static\.xx\.fbcdn\.net\/rsrc\.php\/[^"]+\.js[^"]*)"/g)) {
+    urls.add(m[1].replace(/\\\//g, "/").replace(/&amp;/g, "&"));
+  }
+  const queue = [...urls];
+  let found = "";
+  const workers = Array.from({ length: 6 }, async () => {
+    while (queue.length && !found) {
+      const u = queue.shift();
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 20000);
+      try {
+        const res = await fetch(u, {
+          signal: ctrl.signal,
+          headers: { "user-agent": UA, accept: "*/*", "accept-language": "id-ID,id;q=0.9", referer: "https://www.facebook.com/", ...(cookie ? { cookie } : {}) },
+        });
+        if (!res.ok) continue;
+        const js = await res.text();
+        const i = js.indexOf("ProfileCometTimelineFeedRefetchQuery_facebookRelayOperation");
+        if (i < 0) continue;
+        const m = js.slice(i, i + 400).match(/exports="(\d+)"/);
+        if (m) found = m[1];
+      } catch {
+        // abaikan bundle yang gagal diunduh
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+  });
+  await Promise.all(workers);
+  return found;
+}
+
+function parseGraphqlText(text) {
+  const pageInfo = { cursor: "", hasNext: false };
+  const pageTs = [];
+  const found = [];
+  for (const rawLine of String(text).split(/\r?\n/)) {
+    const line = rawLine.trim().replace(/^for \(;;\);/, "");
+    if (!line || line[0] !== "{") continue;
+    let j;
+    try {
+      j = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    walk(j, 0, (o) => {
+      if (
+        o.page_info &&
+        typeof o.page_info.end_cursor === "string" &&
+        o.page_info.end_cursor.length > 40 &&
+        typeof o.page_info.has_next_page === "boolean"
+      ) {
+        pageInfo.cursor = o.page_info.end_cursor;
+        pageInfo.hasNext = o.page_info.has_next_page;
+      }
+      if (!o.post_id || !o.creation_time) return;
+      const story = o.comet_sections?.content?.story;
+      if (!story) return;
+      const ts = Number(o.creation_time);
+      if (!Number.isFinite(ts)) return;
+      const id = String(o.post_id);
+      const caption = story.message?.text || story.comet_sections?.message?.story?.message?.text || "";
+      const images = [];
+      const videos = [];
+      let isVideo = false;
+      walk(story.attachments || [], 0, (x) => {
+        if (typeof x.first_frame_thumbnail === "string") images.push(x.first_frame_thumbnail);
+        if (typeof x.image?.uri === "string") images.push(x.image.uri);
+        if (typeof x.photo_image?.uri === "string") images.push(x.photo_image.uri);
+        if (typeof x.preferred_thumbnail?.image?.uri === "string") images.push(x.preferred_thumbnail.image.uri);
+        if (typeof x.browser_native_hd_url === "string") videos.push(x.browser_native_hd_url);
+        else if (typeof x.browser_native_sd_url === "string") videos.push(x.browser_native_sd_url);
+        if (x.__typename === "Video") isVideo = true;
+      });
+      found.push({
+        id,
+        page: "timeline",
+        permalink: o.permalink_url || story.wwwURL || "",
+        timestamp: ts,
+        date: wibDate(ts),
+        caption,
+        images: uniqueImages(images),
+        video: videos[0] || "",
+        isVideo: isVideo || videos.length > 0,
+      });
+      pageTs.push(ts);
+    });
+  }
+  return { pageInfo, pageTs, found };
+}
+
+async function fetchGraphqlTimeline({ cookie, html, stopSec }) {
+  const boot = extractGraphqlBootstrap(html);
+  const userID = boot.vars.userID;
+  const flags = {};
+  for (const [k, v] of Object.entries(boot.vars)) if (k.startsWith("__relay_internal__")) flags[k] = v;
+  let refetchDocId = await discoverRefetchDocId(html, cookie);
+  if (refetchDocId) {
+    console.log(`[fb] graphql refetch doc_id=${refetchDocId} (dari bundle)`);
+  } else {
+    refetchDocId = "28791212097224566";
+    console.warn("[fb] graphql doc_id refetch tidak ditemukan di bundle; pakai cadangan");
+  }
+
+  let reqNo = 3;
+  const headersFor = (friendly) => ({
+    "user-agent": UA,
+    accept: "*/*",
+    "accept-language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
+    "content-type": "application/x-www-form-urlencoded",
+    "sec-fetch-dest": "empty",
+    "sec-fetch-mode": "cors",
+    "sec-fetch-site": "same-origin",
+    "x-fb-lsd": boot.lsd,
+    "x-fb-friendly-name": friendly,
+    ...(cookie ? { cookie } : {}),
+    origin: "https://www.facebook.com",
+    referer: `${BASE}/`,
+  });
+  const call = async (friendly, docId, variables) => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 45000);
+    try {
+      const body = new URLSearchParams({
+        av: "0",
+        __user: "0",
+        __a: "1",
+        __req: String(reqNo++),
+        dpr: "1",
+        __ccg: boot.ccg,
+        __comet_req: boot.cometReq,
+        lsd: boot.lsd,
+        jazoest: boot.jazoest,
+        __spin_r: boot.spinR,
+        __spin_b: "trunk",
+        __spin_t: boot.spinT,
+        fb_api_caller_class: "RelayModern",
+        fb_api_req_friendly_name: friendly,
+        variables: JSON.stringify(variables),
+        server_timestamps: "true",
+        doc_id: docId,
+      });
+      const res = await fetch("https://www.facebook.com/api/graphql/", {
+        method: "POST",
+        headers: headersFor(friendly),
+        body,
+        signal: ctrl.signal,
+      });
+      const text = await res.text();
+      if (res.status !== 200) throw new Error(`graphql HTTP ${res.status}`);
+      if (!text.trim()) throw new Error("graphql kosong");
+      return text;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const byId = new Map();
+  const apply = (text) => {
+    const parsed = parseGraphqlText(text);
+    for (const p of parsed.found) mergePost(byId, p);
+    return parsed;
+  };
+
+  const first = apply(await call("ProfileCometTimelineFeedQuery", boot.initDocId, { ...boot.vars, count: 3 }));
+  let pageInfo = first.pageInfo;
+  let lastPageTs = first.pageTs;
+  let pages = 1;
+  let cursor = pageInfo.cursor;
+  console.log(`[fb] graphql halaman 1: posts=${first.found.length} hasNext=${pageInfo.hasNext}`);
+
+  while (pageInfo.hasNext && cursor && pages < FB_MAX_PAGES) {
+    if (lastPageTs.length && Math.max(...lastPageTs) < stopSec) break;
+    const prevCursor = cursor;
+    await sleep(900);
+    let parsed;
+    try {
+      const txt = await call("ProfileCometTimelineFeedRefetchQuery", refetchDocId, {
+        ...flags,
+        count: 3,
+        cursor,
+        feedLocation: "TIMELINE",
+        feedbackSource: 0,
+        omitPinnedPost: true,
+        privacySelectorRenderLocation: "COMET_STREAM",
+        renderLocation: "timeline",
+        scale: 1,
+        id: userID,
+        run_with_continuation_key: false,
+      });
+      parsed = apply(txt);
+    } catch (e) {
+      console.warn(`[fb] graphql halaman ${pages + 1} gagal: ${e.message}; pakai hasil sejauh ini`);
+      break;
+    }
+    pages++;
+    lastPageTs = parsed.pageTs;
+    if (!parsed.pageTs.length && !parsed.pageInfo.cursor) {
+      console.warn(`[fb] graphql halaman ${pages}: respons tanpa post/page_info`);
+      break;
+    }
+    if (parsed.pageInfo.cursor) pageInfo = parsed.pageInfo;
+    if (parsed.pageInfo.cursor && parsed.pageInfo.cursor === prevCursor) break;
+    if (parsed.pageInfo.cursor) cursor = parsed.pageInfo.cursor;
+    if (!parsed.pageInfo.hasNext) break;
+  }
+  if (pages >= FB_MAX_PAGES && pageInfo.hasNext) {
+    console.warn(`[fb] graphql berhenti di batas ${FB_MAX_PAGES} halaman (masih ada halaman berikutnya)`);
+  }
+  return [...byId.values()];
 }
 
 // --- LLM rewrite (cerminan crawl-ig.js) -------------------------------------
@@ -405,6 +725,8 @@ async function fetchMedia(post, slug, cookie) {
 
 const SKIP_FILE = path.join(ROOT, "scripts", "sync", "skip.json");
 const DUP_WINDOW_DAYS = 10;
+const DUP_TITLE_COV = 0.75;
+const MIN_CAPTION_LEN = 40;
 const STOPWORDS = new Set(
   "yang dan di ke dari untuk pada dengan dalam adalah ini itu sebagai oleh akan juga atau tidak ada agar bagi telah sudah para saat seperti karena bisa dapat harus lebih serta kami kita anda saya mereka ia dia nya pun per an the a of to in and for on is are with as at by this that it be or from".split(
     " "
@@ -487,6 +809,9 @@ function isExisting(post, existing, skipMap) {
 // sync WordPress/IG) tidak boleh diimpor ulang walau ID FB-nya berbeda.
 // Aturan: artikel dalam +-10 hari DAN (judul artikel mayoritas muncul di caption
 // ATAU caption pendek mayoritas terserap di judul+ringkasan artikel).
+// Ambang judul 0.75 (bukan 0.6) supaya seri postingan berbeda di hari yang sama
+// (mis. beberapa ucapan prestasi dengan frasa "untuk Bantar Agung") tidak
+// saling dianggap duplikat.
 function findDuplicate(post, existing) {
   const cap = tokenize(cleanCaption(post.caption));
   if (!cap.length) return null;
@@ -501,7 +826,7 @@ function findDuplicate(post, existing) {
     const titleInCap = a.titleTokens.filter((t) => capSet.has(t));
     const titleCov = a.titleTokens.length ? titleInCap.length / a.titleTokens.length : 0;
     const capIn = cap.length ? sharedWithText / cap.length : 0;
-    if (titleCov >= 0.6 && titleInCap.length >= 5) return { slug: a.slug, dd };
+    if (titleCov >= DUP_TITLE_COV && titleInCap.length >= 5) return { slug: a.slug, dd };
     if (capIn >= 0.5 && sharedWithText >= 4) return { slug: a.slug, dd };
   }
   return null;
@@ -512,49 +837,81 @@ function findDuplicate(post, existing) {
 async function main() {
   console.log(`[fb] halaman=${FB_PAGE} mode=${DRY ? "dry-run" : LLM_REWRITE ? "rewrite" : "cleaned"}`);
   const cookie = await getSessionCookie();
+  const existing = loadExisting();
+  const skipMap = readSkipMap();
 
-  const pages = [
-    { url: `${BASE}/`, label: "timeline" },
-    { url: `${BASE}/reels/`, label: "reels" },
-  ];
+  // Pagination berhenti saat postingan sudah lebih tua dari tanggal artikel
+  // terbaru di repo dikurangi buffer (default 45 hari).
+  const latestDay = existing.articles.reduce((m, a) => (Number.isFinite(a.day) ? Math.max(m, a.day) : m), 0);
+  let stopSec = latestDay
+    ? latestDay - FB_LOOKBACK_DAYS * 86400
+    : Math.floor(Date.now() / 1000) - FB_LOOKBACK_DAYS * 86400;
+  if (SINCE_ARG) stopSec = Math.min(stopSec, Math.floor(SINCE_ARG.ms / 1000));
+
   const byId = new Map();
-  let okPages = 0;
-  for (const p of pages) {
-    let res;
+  let home = null;
+  let gqlOk = false;
+  if (FB_GRAPHQL) {
     try {
-      res = await httpGet(p.url, { cookie });
+      home = await httpGet(`${BASE}/`, { cookie });
+      if (home.status !== 200) throw new Error(`timeline HTTP ${home.status}`);
+      for (const post of parsePosts(home.html, "timeline")) mergePost(byId, post);
+      const found = await fetchGraphqlTimeline({ cookie, html: home.html, stopSec });
+      for (const post of found) mergePost(byId, post);
+      console.log(`[fb] graphql: posts=${found.length}`);
+      gqlOk = found.length > 0;
     } catch (e) {
-      console.warn(`[fb] ${p.label} gagal: ${e.message}`);
-      continue;
+      console.warn(`[fb] graphql gagal: ${e.message}`);
     }
-    if (res.status !== 200) {
-      console.warn(`[fb] ${p.label} HTTP ${res.status}`);
-      continue;
-    }
-    const found = parsePosts(res.html, p.label);
-    console.log(`[fb] ${p.label}: html=${res.html.length}B posts=${found.length}`);
-    if (found.length) okPages++;
-    for (const post of found) if (!byId.has(post.id)) byId.set(post.id, post);
-    await sleep(1500);
   }
 
-  if (!okPages || !byId.size) {
+  if (!gqlOk) {
+    console.log("[fb] fallback SSR (timeline + reels)");
+    const pages = [
+      { url: `${BASE}/`, label: "timeline" },
+      { url: `${BASE}/reels/`, label: "reels" },
+    ];
+    let okPages = 0;
+    for (const p of pages) {
+      let res;
+      try {
+        res = p.label === "timeline" && home && home.status === 200 ? home : await httpGet(p.url, { cookie });
+      } catch (e) {
+        console.warn(`[fb] ${p.label} gagal: ${e.message}`);
+        continue;
+      }
+      if (res.status !== 200) {
+        console.warn(`[fb] ${p.label} HTTP ${res.status}`);
+        continue;
+      }
+      const found = parsePosts(res.html, p.label);
+      console.log(`[fb] ${p.label}: html=${res.html.length}B posts=${found.length}`);
+      if (found.length) okPages++;
+      for (const post of found) mergePost(byId, post);
+      if (p.label === "timeline") await sleep(1500);
+    }
+    if (!okPages) {
+      console.error("FATAL [gate-fb]: tidak ada postingan terbaca (dinding login / markup berubah).");
+      process.exit(1);
+    }
+  }
+
+  if (!byId.size) {
     console.error("FATAL [gate-fb]: tidak ada postingan terbaca (dinding login / markup berubah).");
     process.exit(1);
   }
 
-  const existing = loadExisting();
-  const skipMap = readSkipMap();
   const candidates = [];
   const ordered = [...byId.values()].sort((a, b) => b.timestamp - a.timestamp);
   for (const p of ordered) {
+    if (p.timestamp < stopSec) continue;
     const slug = `fb-${p.id}`;
     if (isExisting(p, existing, skipMap)) continue;
     const cleanedLen = cleanCaption(p.caption).length;
-    if (cleanedLen < 20) {
+    if (cleanedLen < MIN_CAPTION_LEN) {
       console.log(`[fb] lewati ${slug} (${p.date}): caption kosong/pendek (${cleanedLen} char)`);
       recordSkip(skipMap, slug, {
-        reason: `caption kosong/pendek (${cleanedLen} char; reel tanpa teks)`,
+        reason: `caption kosong/terlalu pendek (${cleanedLen} char)`,
         sourceUrl: p.permalink || "",
       });
       continue;

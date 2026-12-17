@@ -40,23 +40,20 @@ jobs:
         with:
           node-version: 20
 
-      - name: Crawl WordPress news
+      - name: Crawl berita Facebook
         # pipefail: kegagalan crawl (exit 1 dari stage-gate) wajib menggagalkan step,
         # bukan tertutup exit 0 dari tee.
-        run: set -o pipefail; node scripts/sync/crawl.js 2>&1 | tee "$RUNNER_TEMP/sync.log"
+        run: set -o pipefail; node scripts/sync/crawl-fb.js 2>&1 | tee "$RUNNER_TEMP/sync.log"
         env:
-          # Rewrite AI. Provider hanya menyediakan DUA model gratis yang masih
-          # dipakai: deepseek-v4.1-flash-free (utama) dan claude-haiku-5.5-free
-          # (cadangan). Bila kuota harian habis atau model dicabut, kandidat
-          # berikutnya dipakai tanpa mengubah kode (lihat scripts/sync/crawl.js).
-          # Tambahkan model lain di sini bila provider kembali menyediakannya.
+          # Rewrite AI. Provider (openagentic) free tier saat ini hanya
+          # melayani deepseek-v4.1-flash-free.
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           LLM_URL: https://openagentic.id/api/v1/chat/completions
           LLM_MODEL: deepseek-v4.1-flash-free
-          LLM_FALLBACK_MODELS: claude-haiku-5.5-free
+          LLM_NO_THINKING: "1"
           # Maks artikel terbit per run (terbaru dulu). Backlog lama terkuras
           # bertahap tiap run 3-harian; melindungi kuota FREE & timeout 30 mnt.
-          SYNC_MAX_PER_RUN: 6
+          FB_MAX_PER_RUN: "6"
 
       # Commit & push hasil sync memakai GITHUB_TOKEN (built-in, tanpa action pihak ketiga
       # yang rawan gagal resolve). Trigger Vercel rebuild lewat push ke main.
@@ -108,6 +105,6 @@ jobs:
             echo '```'
             # Tampilkan baris yang menjelaskan hasil, bukan sekadar ekor log:
             # FATAL (gate mana yang gagal), artikel gagal/skip, dan rekap done.
-            grep -E "FATAL|rewrite gagal|skip \(thin|done\.|gate-sync|tidak ada artikel|gate-model\] OK" "$RUNNER_TEMP/sync.log" 2>/dev/null | tail -n 20 || echo "(log crawl tidak tersedia)"
+            grep -E "FATAL|rewrite gagal|\[fb\] lewati|added fb-|done\.|gate-fb|tidak ada postingan|gate-model\] OK" "$RUNNER_TEMP/sync.log" 2>/dev/null | tail -n 20 || echo "(log crawl tidak tersedia)"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
