@@ -403,9 +403,52 @@ async function fetchMedia(post, slug, cookie) {
 
 // --- Dedupe -----------------------------------------------------------------
 
+const SKIP_FILE = path.join(ROOT, "scripts", "sync", "skip.json");
+const DUP_WINDOW_DAYS = 10;
+const STOPWORDS = new Set(
+  "yang dan di ke dari untuk pada dengan dalam adalah ini itu sebagai oleh akan juga atau tidak ada agar bagi telah sudah para saat seperti karena bisa dapat harus lebih serta kami kita anda saya mereka ia dia nya pun per an the a of to in and for on is are with as at by this that it be or from".split(
+    " "
+  )
+);
+
+function tokenize(text) {
+  const out = new Set();
+  for (const raw of String(text || "").toLowerCase().match(/[a-z0-9]+(?:-[a-z0-9]+)*/g) || []) {
+    const t = raw.replace(/^-+|-+$/g, "");
+    if (t.length >= 4 && !STOPWORDS.has(t) && !/^\d+$/.test(t)) out.add(t);
+  }
+  return [...out];
+}
+
+function dayOf(dateStr) {
+  const t = Date.parse(`${String(dateStr || "").slice(0, 10)}T00:00:00+07:00`);
+  return Number.isFinite(t) ? Math.floor(t / 1000) : NaN;
+}
+
+function readSkipMap() {
+  try {
+    const d = JSON.parse(fs.readFileSync(SKIP_FILE, "utf-8"));
+    return d && typeof d === "object" ? d : {};
+  } catch {
+    return {};
+  }
+}
+
+function recordSkip(map, slug, entry) {
+  if (DRY) return;
+  map[slug] = { ...entry, at: new Date().toISOString() };
+  try {
+    fs.mkdirSync(path.dirname(SKIP_FILE), { recursive: true });
+    fs.writeFileSync(SKIP_FILE, JSON.stringify(map, null, 2) + "\n");
+  } catch (e) {
+    console.warn(`skip ${slug} tidak tersimpan (${e.message})`);
+  }
+}
+
 function loadExisting() {
   const slugs = new Set();
   const sources = new Set();
+  const articles = [];
   if (fs.existsSync(BERITA_DIR)) {
     for (const f of fs.readdirSync(BERITA_DIR)) {
       if (!f.endsWith(".json")) continue;
@@ -413,21 +456,55 @@ function loadExisting() {
         const d = JSON.parse(fs.readFileSync(path.join(BERITA_DIR, f), "utf-8"));
         if (d.slug) slugs.add(d.slug);
         if (d.sourceUrl) sources.add(d.sourceUrl);
+        if (d.slug && d.date) {
+          const title = String(d.title || "");
+          articles.push({
+            slug: d.slug,
+            day: dayOf(d.date),
+            titleTokens: tokenize(title),
+            textTokens: new Set(tokenize(`${title} ${String(d.excerpt || "")}`)),
+          });
+        }
       } catch {
         // abaikan file rusak
       }
     }
   }
-  return { slugs, sources };
+  return { slugs, sources, articles };
 }
 
-function isExisting(post, existing) {
+function isExisting(post, existing, skipMap) {
+  if (skipMap[`fb-${post.id}`]) return true;
   if (existing.slugs.has(`fb-${post.id}`)) return true;
   if (post.permalink && existing.sources.has(post.permalink)) return true;
   for (const s of existing.sources) {
     if (s && s.includes(`/${post.id}`)) return true;
   }
   return false;
+}
+
+// Postingan FB yang peristiwanya sudah diberitakan artikel lain (mis. hasil
+// sync WordPress/IG) tidak boleh diimpor ulang walau ID FB-nya berbeda.
+// Aturan: artikel dalam +-10 hari DAN (judul artikel mayoritas muncul di caption
+// ATAU caption pendek mayoritas terserap di judul+ringkasan artikel).
+function findDuplicate(post, existing) {
+  const cap = tokenize(cleanCaption(post.caption));
+  if (!cap.length) return null;
+  const capSet = new Set(cap);
+  const postDay = dayOf(post.date);
+  if (!Number.isFinite(postDay)) return null;
+  for (const a of existing.articles) {
+    if (!Number.isFinite(a.day)) continue;
+    const dd = Math.round((postDay - a.day) / 86400);
+    if (Math.abs(dd) > DUP_WINDOW_DAYS) continue;
+    const sharedWithText = cap.filter((t) => a.textTokens.has(t)).length;
+    const titleInCap = a.titleTokens.filter((t) => capSet.has(t));
+    const titleCov = a.titleTokens.length ? titleInCap.length / a.titleTokens.length : 0;
+    const capIn = cap.length ? sharedWithText / cap.length : 0;
+    if (titleCov >= 0.6 && titleInCap.length >= 5) return { slug: a.slug, dd };
+    if (capIn >= 0.5 && sharedWithText >= 4) return { slug: a.slug, dd };
+  }
+  return null;
 }
 
 // --- Main -------------------------------------------------------------------
@@ -467,11 +544,33 @@ async function main() {
   }
 
   const existing = loadExisting();
-  const candidates = [...byId.values()]
-    .filter((p) => !isExisting(p, existing))
-    .filter((p) => cleanCaption(p.caption).length >= 20)
-    .filter((p) => !SINCE_ARG || p.timestamp * 1000 >= SINCE_ARG.ms)
-    .sort((a, b) => b.timestamp - a.timestamp);
+  const skipMap = readSkipMap();
+  const candidates = [];
+  const ordered = [...byId.values()].sort((a, b) => b.timestamp - a.timestamp);
+  for (const p of ordered) {
+    const slug = `fb-${p.id}`;
+    if (isExisting(p, existing, skipMap)) continue;
+    const cleanedLen = cleanCaption(p.caption).length;
+    if (cleanedLen < 20) {
+      console.log(`[fb] lewati ${slug} (${p.date}): caption kosong/pendek (${cleanedLen} char)`);
+      recordSkip(skipMap, slug, {
+        reason: `caption kosong/pendek (${cleanedLen} char; reel tanpa teks)`,
+        sourceUrl: p.permalink || "",
+      });
+      continue;
+    }
+    const dup = findDuplicate(p, existing);
+    if (dup) {
+      console.log(`[fb] lewati ${slug} (${p.date}): duplikat ${dup.slug} (selisih ${dup.dd} hari)`);
+      recordSkip(skipMap, slug, {
+        reason: `duplikat ${dup.slug}`,
+        sourceUrl: p.permalink || "",
+      });
+      continue;
+    }
+    if (SINCE_ARG && p.timestamp * 1000 < SINCE_ARG.ms) continue;
+    candidates.push(p);
+  }
 
   console.log(
     `[fb] total=${byId.size} baru=${candidates.length} akan diproses<=${FB_LIMIT}${SINCE_ARG ? ` since=${SINCE_ARG.raw}` : ""}`

@@ -203,5 +203,45 @@
     "reason": "konten terlalu tipis (22 char)",
     "sourceUrl": "https://bantaragung.com/ba-4026222460042241659/",
     "at": "2026-11-17T00:45:58.175Z"
+  },
+  "fb-122225457098528381": {
+    "reason": "caption kosong/pendek (0 char; reel tanpa teks)",
+    "sourceUrl": "https://web.facebook.com/reel/1845330163450346",
+    "at": "2026-12-17T05:05:29.794Z"
+  },
+  "fb-122223107054528381": {
+    "reason": "caption kosong/pendek (0 char; reel tanpa teks)",
+    "sourceUrl": "https://web.facebook.com/reel/2223286324888464",
+    "at": "2026-12-17T05:05:29.795Z"
+  },
+  "fb-122222786120528381": {
+    "reason": "duplikat ba-4022940182269324862",
+    "sourceUrl": "https://web.facebook.com/reel/4452166915006351",
+    "at": "2026-12-17T05:05:29.798Z"
+  },
+  "fb-122221970852528381": {
+    "reason": "duplikat ba-4017358272092850184",
+    "sourceUrl": "https://web.facebook.com/reel/1522440493029707",
+    "at": "2026-12-17T05:05:29.800Z"
+  },
+  "fb-122221030922528381": {
+    "reason": "duplikat ba-4011934830309632757",
+    "sourceUrl": "https://web.facebook.com/reel/2164935891083918",
+    "at": "2026-12-17T05:05:29.801Z"
+  },
+  "fb-122220707222528381": {
+    "reason": "duplikat ba-4010596315074766705",
+    "sourceUrl": "https://web.facebook.com/reel/1889250418963027",
+    "at": "2026-12-17T05:05:29.802Z"
+  },
+  "fb-122220078890528381": {
+    "reason": "duplikat ba-4009748438955549852",
+    "sourceUrl": "https://web.facebook.com/reel/1723163849380360",
+    "at": "2026-12-17T05:05:29.803Z"
+  },
+  "fb-122219873600528381": {
+    "reason": "duplikat ba-4010596315074766705",
+    "sourceUrl": "https://web.facebook.com/reel/4536001143307757",
+    "at": "2026-12-17T05:05:29.804Z"
   }
 }
