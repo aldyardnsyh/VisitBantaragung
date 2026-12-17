@@ -341,6 +341,7 @@ function parseGraphqlText(text) {
   const pageInfo = { cursor: "", hasNext: false };
   const pageTs = [];
   const found = [];
+  const errors = [];
   for (const rawLine of String(text).split(/\r?\n/)) {
     const line = rawLine.trim().replace(/^for \(;;\);/, "");
     if (!line || line[0] !== "{") continue;
@@ -349,6 +350,9 @@ function parseGraphqlText(text) {
       j = JSON.parse(line);
     } catch {
       continue;
+    }
+    if (Array.isArray(j.errors)) {
+      for (const e of j.errors) if (e && e.message) errors.push(String(e.message));
     }
     walk(j, 0, (o) => {
       if (
@@ -393,7 +397,7 @@ function parseGraphqlText(text) {
       pageTs.push(ts);
     });
   }
-  return { pageInfo, pageTs, found };
+  return { pageInfo, pageTs, found, errors };
 }
 
 async function fetchGraphqlTimeline({ cookie, html, stopSec }) {
@@ -475,6 +479,9 @@ async function fetchGraphqlTimeline({ cookie, html, stopSec }) {
   let pages = 1;
   let cursor = pageInfo.cursor;
   console.log(`[fb] graphql halaman 1: posts=${first.found.length} hasNext=${pageInfo.hasNext}`);
+  if (first.errors.length) {
+    console.warn(`[fb] graphql error: ${first.errors[0].replace(/\s+/g, " ").slice(0, 240)}`);
+  }
 
   while (pageInfo.hasNext && cursor && pages < FB_MAX_PAGES) {
     if (lastPageTs.length && Math.max(...lastPageTs) < stopSec) break;
@@ -499,6 +506,9 @@ async function fetchGraphqlTimeline({ cookie, html, stopSec }) {
     } catch (e) {
       console.warn(`[fb] graphql halaman ${pages + 1} gagal: ${e.message}; pakai hasil sejauh ini`);
       break;
+    }
+    if (parsed.errors.length) {
+      console.warn(`[fb] graphql halaman ${pages + 1} error: ${parsed.errors[0].replace(/\s+/g, " ").slice(0, 240)}`);
     }
     pages++;
     lastPageTs = parsed.pageTs;
@@ -837,6 +847,8 @@ function findDuplicate(post, existing) {
 async function main() {
   console.log(`[fb] halaman=${FB_PAGE} mode=${DRY ? "dry-run" : LLM_REWRITE ? "rewrite" : "cleaned"}`);
   const cookie = await getSessionCookie();
+  const cookieNames = cookie.split(";").map((c) => c.split("=")[0].trim()).filter(Boolean);
+  console.log(`[fb] cookie: ${cookieNames.join(",") || "(kosong)"}`);
   const existing = loadExisting();
   const skipMap = readSkipMap();
 
