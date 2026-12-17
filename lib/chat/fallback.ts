@@ -105,12 +105,23 @@ export function pickKeys(question: string): string[] {
     return [...new Set([...matched, ...DEFAULT_KEYS])];
 }
 
+function trimText(raw: string, max = 220): string {
+    const s = String(raw ?? "").replace(/\s+/g, " ").trim();
+    if (s.length <= max) return s;
+    const cut = s.slice(0, max);
+    const at = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("! "), cut.lastIndexOf("? "));
+    return `${(at > max * 0.5 ? cut.slice(0, at + 1) : cut).trimEnd()}...`;
+}
+
 export function buildFallbackAnswer(result: RetrievalResult, question = ""): FallbackAnswer {
     const contact = getPublicContact();
     const sources: { n: number; title: string; href: string }[] = [];
     const keys = pickKeys(question);
 
     const top = result.cards.slice(0, 3);
+    const related = result.chunks
+        .filter(({ chunk }) => !sources.some((s) => s.href === chunk.href))
+        .slice(0, 2);
 
     if (top.length) {
         const parts: string[] = [];
@@ -122,12 +133,42 @@ export function buildFallbackAnswer(result: RetrievalResult, question = ""): Fal
             parts.push(`${n}. ${card.title}  -  ${body}`);
         });
 
+        // Judul tulisan terbaru yang ikut terambil: tanpa ini fallback hanya
+        // menjawab dari kartu entitas dan diam soal berita baru yang relevan.
+        if (related.length) {
+            parts.push("", "Terkait tulisan terbaru:");
+            related.forEach(({ chunk }, i) => {
+                const n = top.length + i + 1;
+                sources.push({ n, title: chunk.title, href: chunk.href });
+                parts.push(`${n}. ${chunk.title} (${chunk.date})`);
+            });
+        }
+
         const answer =
             `Berikut yang saya temukan di situs Bantaragung:\n\n${parts.join("\n")}\n\n` +
             `Kalau butuh kepastian atau ingin memesan, pengelola bisa dihubungi di ` +
             `WhatsApp ${contact.whatsappDisplay}.`;
 
         return { answer, sources, grounded: true };
+    }
+
+    // Tidak ada kartu, tetapi potongan artikel/berita ada: jawab dengan judul,
+    // tanggal, dan cuplikan singkat. Sebelumnya kasus ini langsung dianggap
+    // "tidak ditemukan" padahal retrieval sudah menemukan tulisan yang tepat.
+    if (result.chunks.length) {
+        const picks = result.chunks.slice(0, 3);
+        const parts = picks.map(({ chunk }, i) => {
+            sources.push({ n: i + 1, title: chunk.title, href: chunk.href });
+            return `${i + 1}. ${chunk.title} (${chunk.date})  -  ${trimText(chunk.text)}`;
+        });
+        return {
+            answer:
+                `Berikut tulisan yang saya temukan di situs Bantaragung:\n\n${parts.join("\n")}\n\n` +
+                `Detail lengkapnya ada di halaman berita. Kalau butuh kepastian, pengelola bisa ` +
+                `dihubungi di WhatsApp ${contact.whatsappDisplay}.`,
+            sources,
+            grounded: true,
+        };
     }
 
     return {

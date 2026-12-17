@@ -37,6 +37,25 @@ const B = 0.75;
 const RECENCY_BOOST = 0.3;
 const RECENCY_DECAY_DAYS = 120;
 
+/**
+ * Istilah yang muncul di hampir semua tulisan (nama situs/daerah).
+ *
+ * Untuk pertanyaan "berita terbaru", istilah generik ini tidak memilah apa
+ * pun: BM25 dengan kata "bantaragung" bisa mengalahkan artikel yang benar-
+ * benar baru dengan artikel lama yang kebetulan lebih panjang. Bila setelah
+ * istilah generik dibuang tidak ada topik tersisa, urutan tanggal yang
+ * dipakai (lihat retrieveInternal).
+ */
+const GENERIC_NEWS_TERMS = new Set([
+    "bantaragung",
+    "visitbantaragung",
+    "desa",
+    "wisata",
+    "majalengka",
+    "jawa",
+    "barat",
+]);
+
 /** Kata yang menandai pertanyaan tentang tulisan, bukan topik isinya. */
 export const NEWS_WORDS = new Set([
     "artikel",
@@ -743,7 +762,7 @@ function retrieveInternal(query: string, index: ReturnType<typeof buildIndex>): 
     const asksLatest = /(terbaru|terkini|terakhir|baru|update|artikel|berita)/i.test(query);
     if (asksLatest && /(artikel|berita|kabar|tulisan|kegiatan|cerita)/i.test(query)) {
         const heads = index.chunks.filter((c) => c.id.endsWith(":head"));
-        const topics = topicTerms(terms);
+        const topics = topicTerms(terms).filter((t) => !GENERIC_NEWS_TERMS.has(t));
 
         let picked: RetrievedChunk[] = [];
         if (topics.length) {
