@@ -414,7 +414,7 @@ async function fetchGraphqlTimeline({ cookie, html, stopSec }) {
   }
 
   let reqNo = 3;
-  const headersFor = (friendly) => ({
+  const headersFor = (friendly, host) => ({
     "user-agent": UA,
     accept: "*/*",
     "accept-language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
@@ -425,10 +425,10 @@ async function fetchGraphqlTimeline({ cookie, html, stopSec }) {
     "x-fb-lsd": boot.lsd,
     "x-fb-friendly-name": friendly,
     ...(cookie ? { cookie } : {}),
-    origin: "https://www.facebook.com",
-    referer: `${BASE}/`,
+    origin: host,
+    referer: `${host}/${FB_PAGE}/`,
   });
-  const call = async (friendly, docId, variables) => {
+  const call = async (host, friendly, docId, variables) => {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 45000);
     try {
@@ -451,9 +451,9 @@ async function fetchGraphqlTimeline({ cookie, html, stopSec }) {
         server_timestamps: "true",
         doc_id: docId,
       });
-      const res = await fetch("https://www.facebook.com/api/graphql/", {
+      const res = await fetch(`${host}/api/graphql/`, {
         method: "POST",
-        headers: headersFor(friendly),
+        headers: headersFor(friendly, host),
         body,
         signal: ctrl.signal,
       });
@@ -473,13 +473,38 @@ async function fetchGraphqlTimeline({ cookie, html, stopSec }) {
     return parsed;
   };
 
-  const first = apply(await call("ProfileCometTimelineFeedQuery", boot.initDocId, { ...boot.vars, count: 3 }));
-  let pageInfo = first.pageInfo;
-  let lastPageTs = first.pageTs;
+  // Rate limit anonim bisa berlaku per host/endpoint. Coba host alternatif
+  // hanya bila respons pertama kosong karena rate limit (bukan error lain).
+  const GQL_HOSTS = ["https://www.facebook.com", "https://web.facebook.com", "https://m.facebook.com"];
+  let host = GQL_HOSTS[0];
+  let first;
+  for (const h of GQL_HOSTS) {
+    let parsed;
+    try {
+      parsed = parseGraphqlText(await call(h, "ProfileCometTimelineFeedQuery", boot.initDocId, { ...boot.vars, count: 3 }));
+    } catch (e) {
+      console.warn(`[fb] graphql ${h} gagal: ${e.message}`);
+      continue;
+    }
+    if (!first) first = parsed;
+    if (parsed.found.length) {
+      host = h;
+      first = parsed;
+      break;
+    }
+    if (parsed.errors.some((e) => /rate limit/i.test(e))) {
+      console.warn(`[fb] graphql ${h} rate limit; coba host berikutnya`);
+      continue;
+    }
+    break;
+  }
+  for (const p of first?.found || []) mergePost(byId, p);
+  let pageInfo = first?.pageInfo || { cursor: "", hasNext: false };
+  let lastPageTs = first?.pageTs || [];
   let pages = 1;
   let cursor = pageInfo.cursor;
-  console.log(`[fb] graphql halaman 1: posts=${first.found.length} hasNext=${pageInfo.hasNext}`);
-  if (first.errors.length) {
+  console.log(`[fb] graphql halaman 1 (${host}): posts=${first?.found.length || 0} hasNext=${pageInfo.hasNext}`);
+  if (first?.errors.length) {
     console.warn(`[fb] graphql error: ${first.errors[0].replace(/\s+/g, " ").slice(0, 240)}`);
   }
 
@@ -489,7 +514,7 @@ async function fetchGraphqlTimeline({ cookie, html, stopSec }) {
     await sleep(900);
     let parsed;
     try {
-      const txt = await call("ProfileCometTimelineFeedRefetchQuery", refetchDocId, {
+      const txt = await call(host, "ProfileCometTimelineFeedRefetchQuery", refetchDocId, {
         ...flags,
         count: 3,
         cursor,
