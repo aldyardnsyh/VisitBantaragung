@@ -421,16 +421,17 @@ export async function POST(req: NextRequest) {
 
         // Budget waktu, bukan sekadar timeout per model.
         //
-        // Diukur: deepseek 1,8 s, glm 2,9 s, minimax 8,7 s, sedangkan
-        // claude-haiku 10-35 s. Timeout per model 12 detik cukup untuk tiga
-        // model tercepat, dan total 30 detik masih di bawah maxDuration 60 s.
-        // Rantai bisa berhenti lebih awal saat slot bersamaan sedang dipakai
-        // pengunjung lain (lihat retryUntilSlotFree).
+        // Diukur: deepseek 1,8 s untuk prompt pendek, glm 2,9 s, minimax 8,7 s,
+        // sedangkan claude-haiku 10-35 s. Prompt chat penuh + jawaban sampai
+        // 800 token terbukti bisa melewati 12 detik (deepseek timeout), jadi
+        // batas per model dinaikkan ke 25 detik dan total 45 detik - masih di
+        // bawah maxDuration 60 s. Rantai bisa berhenti lebih awal saat slot
+        // bersamaan sedang dipakai pengunjung lain (lihat retryUntilSlotFree).
         const callOpts = {
             messages,
             maxTokens: 800,
-            timeoutMs: 12_000,
-            deadlineMs: 22_000,
+            timeoutMs: 25_000,
+            deadlineMs: 45_000,
         };
 
         let chain = await generateWithFallback(callOpts);
