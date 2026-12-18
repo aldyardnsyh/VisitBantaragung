@@ -291,6 +291,41 @@ export async function generateWithFallback(
         }
     }
 
+    // Satu kesempatan ekstra untuk galat transien (timeout/penyedia sibuk).
+    // Sejak provider hanya menyediakan satu model, tanpa ini satu timeout
+    // langsung menjatuhkan jawaban ke fallback padahal waktu masih tersisa.
+    const retryable = attempts.some(
+        (a) => !a.ok && /^(timeout|provider_busy|empty):/.test(a.error ?? "")
+    );
+    if (retryable && candidates[0] && Date.now() < deadline) {
+        const model = candidates[0];
+        await sleep(2_000);
+        if (Date.now() < deadline) {
+            const started = Date.now();
+            try {
+                const res = await callModel(model.id, {
+                    ...opts,
+                    timeoutMs: Math.min(
+                        opts.timeoutMs ?? 20_000,
+                        Math.max(5_000, deadline - Date.now())
+                    ),
+                });
+                recordSuccess(model.id, Date.now() - started);
+                attempts.push({ model: model.id, ok: true, latencyMs: Date.now() - started });
+                return { content: res.content, model: model.id, attempts, exhausted: false };
+            } catch (err) {
+                const e = err instanceof ProviderError ? err : new ProviderError("unknown", String(err));
+                recordFailure(model.id, e);
+                attempts.push({
+                    model: model.id,
+                    ok: false,
+                    error: `${e.kind}: ${e.message}`,
+                    latencyMs: Date.now() - started,
+                });
+            }
+        }
+    }
+
     return { content: "", model: "", attempts, exhausted: true };
 }
 
