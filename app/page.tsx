@@ -1,8 +1,7 @@
 import Link from "next/link";
+import { ArrowRight, ArrowUpRight, Award, Compass, Leaf, MapPin } from "lucide-react";
 import { assetUrl } from "@/lib/asset";
 import { toJsonLd } from "@/lib/jsonld";
-import VisitorCounter from "@/app/components/ui/VisitorCounter";
-import SectionHeading from "@/app/components/ui/SectionHeading";
 import ImageWithSkeleton from "@/app/components/ui/ImageWithSkeleton";
 import PrestasiSlider from "@/app/components/ui/PrestasiSlider";
 import Reveal from "@/app/components/ui/Reveal";
@@ -10,33 +9,103 @@ import { getPrestasiItems } from "@/lib/prestasi";
 import {
   getAllWisata,
   getAllHerbal,
+  getAllUMKM,
+  getAllHomestay,
   getRecentArticles,
   getSiteSettings,
   getSeoSettings,
   getMapsConfig,
   getPublicContact,
 } from "@/lib/content";
-import type { Wisata, Herbal, Article } from "@/lib/content";
+import type { Wisata } from "@/lib/content";
+
+function tanggal(value: string): string {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return value;
+  return d.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
+}
+
+const ACTION_LINK =
+  "inline-flex items-center gap-1.5 text-sm font-semibold text-forest-700 transition-colors hover:text-clay-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-clay-400 focus-visible:ring-offset-2 rounded-sm";
+
+const FOTO_LOKAL: Record<string, string> = {
+  "curug-cipeuteuy": "/_brand/destinasi-curug-cipeuteuy.webp",
+  "terasering-ciboer": "/_brand/destinasi-terasering-ciboer.webp",
+  "buper-awilega": "/_brand/destinasi-buper-awilega.webp",
+};
+
+function fotoDestinasi(w: Wisata): string {
+  const lokal = FOTO_LOKAL[w.slug];
+  return assetUrl(lokal ?? w.cover);
+}
+
+function SectionHead({
+  eyebrow,
+  title,
+  body,
+  action,
+  tone = "light",
+}: {
+  eyebrow: string;
+  title: React.ReactNode;
+  body?: string;
+  action?: React.ReactNode;
+  tone?: "light" | "dark";
+}) {
+  const dark = tone === "dark";
+  return (
+    <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
+      <div className="max-w-2xl">
+        <p
+          className={`flex items-center gap-3 text-[0.68rem] font-semibold uppercase tracking-[0.22em] ${
+            dark ? "text-gold-400" : "text-forest-600"
+          }`}
+        >
+          <span aria-hidden className={`h-px w-8 ${dark ? "bg-gold-400" : "bg-clay-500"}`} />
+          {eyebrow}
+        </p>
+        <h2
+          className={`mt-4 font-display text-3xl leading-[1.08] md:text-5xl ${
+            dark ? "text-white" : "text-forest-900"
+          }`}
+        >
+          {title}
+        </h2>
+      </div>
+      {(body || action) && (
+        <div className="max-w-sm md:text-right">
+          {body && (
+            <p className={`text-sm leading-relaxed md:text-base ${dark ? "text-white/70" : "text-slate-600"}`}>
+              {body}
+            </p>
+          )}
+          {action && <div className="mt-4 md:flex md:justify-end">{action}</div>}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function Home() {
   const site = getSiteSettings();
   const seo = getSeoSettings();
-  // Kontak resmi untuk structured data, diambil dari sumber yang sama dengan
-  // Footer dan halaman Kontak agar nomor di Google tidak berbeda dari situs.
   const contact = getPublicContact();
-    // Destinasi unggulan beranda: urutan fix sesuai kurasi Pokdarwis.
-    const UNGGULAN = ["curug-cipeuteuy", "kopi-pakuwon", "terasering-ciboer"];
-    const semuaWisata = getAllWisata();
-    const wisata: Wisata[] = [
-        ...UNGGULAN.map((s) => semuaWisata.find((w) => w.slug === s)).filter(
-            (w): w is Wisata => Boolean(w)
-        ),
-        ...semuaWisata.filter((w) => !UNGGULAN.includes(w.slug)),
-    ].slice(0, 3);
-  const herbal: Herbal[] = getAllHerbal().slice(0, 3);
-  const articles: Article[] = getRecentArticles(3);
+  const UNGGULAN = ["curug-cipeuteuy", "terasering-ciboer", "buper-awilega"];
+  const semuaWisata = getAllWisata();
+  const wisata = [
+    ...UNGGULAN.map((s) => semuaWisata.find((w) => w.slug === s)).filter((w): w is Wisata => Boolean(w)),
+    ...semuaWisata.filter((w) => !UNGGULAN.includes(w.slug)),
+  ].slice(0, 3);
+  const [featured, ...wisataLain] = wisata;
+  const herbal = getAllHerbal();
+  const herbalUnggulan = herbal.slice(0, 3);
+  const articles = getRecentArticles(3);
+  const [leadArticle, ...moreArticles] = articles;
   const prestasi = getPrestasiItems(10);
-  const petaImage = getMapsConfig().categories.flatMap((c) => c.maps).map((m) => m.image)[0] ?? "";
+  const petaKategori = getMapsConfig().categories;
+  const totalPeta = petaKategori.reduce((sum, c) => sum + c.maps.length, 0);
+  const jumlahUmkm = getAllUMKM().length;
+  const jumlahHomestay = getAllHomestay().length;
 
   const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://visitbantaragung.com";
   const jsonLd = {
@@ -76,7 +145,8 @@ export default function Home() {
         "@type": "TouristDestination",
         name: "Desa Wisata Bantaragung",
         alternateName: ["Visit Bantaragung", "Bantaragung Village"],
-        description: "Desa wisata di kaki Gunung Ciremai, Kecamatan Sindangwangi, Kabupaten Majalengka, Jawa Barat. Menawarkan wisata alam, edukasi, budaya, kampung herbal, dan kuliner tradisional. Peraih penghargaan Surga Tersembunyi Terpopuler API 2017 dan 75 Besar ADWI 2023.",
+        description:
+          "Desa wisata di kaki Gunung Ciremai, Kecamatan Sindangwangi, Kabupaten Majalengka, Jawa Barat. Menawarkan wisata alam, edukasi, budaya, kampung herbal, dan kuliner tradisional. Peraih penghargaan Surga Tersembunyi Terpopuler API 2017 dan 75 Besar ADWI 2023.",
         url: baseUrl,
         address: {
           "@type": "PostalAddress",
@@ -91,331 +161,496 @@ export default function Home() {
     ],
   };
 
+  const fakta = [
+    {
+      icon: MapPin,
+      label: "Lokasi",
+      value: `${site.location.district}, ${site.location.regency}`,
+    },
+    {
+      icon: Compass,
+      label: "Destinasi",
+      value: `${semuaWisata.length} pilihan wisata`,
+    },
+    {
+      icon: Leaf,
+      label: "Kampung Herbal",
+      value: "Mertasela",
+    },
+    {
+      icon: Award,
+      label: "Penghargaan",
+      value: "75 Besar ADWI 2023",
+    },
+  ];
+
+  const statistik = [
+    { label: "Destinasi", value: semuaWisata.length },
+    { label: "Tanaman herbal", value: herbal.length },
+    { label: "UMKM warga", value: jumlahUmkm },
+    { label: "Homestay", value: jumlahHomestay },
+  ];
+
   return (
     <main>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: toJsonLd(jsonLd) }}
-      />
-      {/* HERO */}
-      <section className="relative min-h-[75vh] flex items-center overflow-hidden">
-        <div className="absolute inset-0">
-          <img
-            src={assetUrl(seo.ogImage)}
-            alt="Panorama Desa Wisata Bantaragung"
-            className="w-full h-full object-cover animate-slow-zoom"
-            fetchPriority="high"
-          />
-          <div className="absolute inset-0 bg-gradient-to-r from-forest-950/85 via-forest-900/60 to-transparent" />
-        </div>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: toJsonLd(jsonLd) }} />
 
-        <div className="relative max-w-7xl mx-auto px-6 py-24 text-white animate-fade-up">
-          <div className="max-w-3xl space-y-8">
-            <span className="inline-flex items-center gap-2 rounded-full bg-white/15 text-white backdrop-blur px-4 py-1.5 text-xs uppercase tracking-widest">
-              Desa Wisata • Kaki Gunung Ciremai
-            </span>
+      <section className="relative isolate flex min-h-[42rem] flex-col overflow-hidden bg-forest-950 text-white lg:min-h-[46rem]">
+        <img
+          src={assetUrl("/_brand/hero-bantaragung.webp")}
+          alt=""
+          aria-hidden
+          fetchPriority="high"
+          className="absolute inset-0 h-full w-full animate-slow-zoom object-cover"
+        />
+        <div
+          aria-hidden
+          className="absolute inset-0 bg-gradient-to-r from-forest-950 via-forest-950/75 to-forest-950/10"
+        />
+        <div
+          aria-hidden
+          className="absolute inset-0 bg-gradient-to-t from-forest-950 via-forest-950/10 to-forest-950/40"
+        />
+
+        <div className="relative mx-auto flex w-full max-w-7xl flex-1 flex-col justify-end px-6 pb-8 pt-24 md:pb-10 md:pt-32">
+          <div className="max-w-3xl">
+            <p className="flex animate-fade-up items-center gap-3 text-[0.68rem] font-semibold uppercase tracking-[0.22em] text-gold-400">
+              <span aria-hidden className="h-px w-10 origin-left animate-rule bg-gold-400" />
+              Desa Wisata · Kaki Gunung Ciremai
+            </p>
             <h1
-              className="font-display font-bold text-white leading-tight"
-              style={{ fontSize: "clamp(2.5rem, 6vw, 4.5rem)" }}
+              className="mt-5 animate-fade-up font-display font-bold leading-[0.92] text-white"
+              style={{ animationDelay: "80ms", fontSize: "clamp(3.2rem, 8vw, 6.5rem)" }}
             >
-              Selamat Datang di Desa Wisata Bantaragung
+              Bantaragung
+              <span className="mt-3 block text-[0.38em] font-normal italic leading-tight text-white/85">
+                di kaki Gunung Ciremai
+              </span>
             </h1>
-            <p className="text-lg md:text-xl text-white/90 max-w-2xl">
+            <p
+              className="mt-6 max-w-xl animate-fade-up text-base leading-relaxed text-white/80 md:text-lg"
+              style={{ animationDelay: "160ms" }}
+            >
               {site.description}
             </p>
-            <div className="flex flex-wrap gap-4">
+            <div
+              className="mt-8 flex animate-fade-up flex-wrap items-center gap-4"
+              style={{ animationDelay: "240ms" }}
+            >
               <Link
                 href="/wisata"
-                className="inline-flex items-center gap-2 bg-clay-500 hover:bg-clay-600 text-white px-7 py-3.5 rounded-full font-semibold transition-all hover:scale-[1.02] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-clay-400 focus-visible:ring-offset-2"
+                className="group inline-flex items-center gap-2 rounded-full bg-clay-500 px-7 py-3.5 font-semibold text-white transition-colors hover:bg-clay-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-clay-400 focus-visible:ring-offset-2 focus-visible:ring-offset-forest-950"
               >
-                Jelajahi Wisata <span aria-hidden>→</span>
+                Jelajahi destinasi
+                <ArrowRight
+                  className="h-4 w-4 transition-transform group-hover:translate-x-0.5"
+                  aria-hidden
+                />
               </Link>
               <Link
-                href="/bic/artikel"
-                className="inline-flex items-center gap-2 border-2 border-white/70 text-white px-7 py-3.5 rounded-full font-semibold hover:bg-white/10 backdrop-blur-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2"
+                href="/bmc"
+                className="inline-flex items-center gap-2 rounded-full border border-white/35 px-7 py-3.5 font-semibold text-white backdrop-blur-sm transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:ring-offset-2 focus-visible:ring-offset-forest-950"
               >
-                Berita Terbaru
+                Buka peta digital
               </Link>
             </div>
-            <VisitorCounter />
           </div>
+
+          <dl
+            className="mt-12 grid animate-fade-up gap-px overflow-hidden rounded-2xl border border-white/15 bg-white/15 text-sm sm:grid-cols-2 lg:grid-cols-4"
+            style={{ animationDelay: "320ms" }}
+          >
+            {fakta.map((f) => (
+              <div
+                key={f.label}
+                className="flex items-start gap-3 bg-forest-950/55 px-5 py-4 backdrop-blur-sm"
+              >
+                <f.icon className="mt-0.5 h-4 w-4 shrink-0 text-gold-400" aria-hidden />
+                <div>
+                  <dt className="text-[0.62rem] font-semibold uppercase tracking-[0.2em] text-white/55">
+                    {f.label}
+                  </dt>
+                  <dd className="mt-0.5 font-medium text-white">{f.value}</dd>
+                </div>
+              </div>
+            ))}
+          </dl>
         </div>
       </section>
 
-      {/* TENTANG */}
-      <section className="py-20 md:py-24">
-        <div className="max-w-7xl mx-auto px-6">
-          <SectionHeading
-            eyebrow="Tentang Desa"
-            title="Desa Wisata di Kaki Gunung Ciremai"
-            subtitle="Desa Wisata Bantaragung dikembangkan untuk memajukan perekonomian dan meningkatkan kualitas SDM masyarakat yang sadar wisata, dengan seluruh warga terlibat dalam pengelolaan alam serta produksi ekonomi kreatif."
+      <section className="bg-sand-50 py-20 md:py-28">
+        <div className="mx-auto max-w-7xl px-6">
+          <SectionHead
+            eyebrow="Destinasi pilihan"
+            title="Tiga lanskap yang paling dicari."
+            body="Air terjun, terasering, dan bumi perkemahan hutan pinus, pilihan Pokdarwis untuk kunjungan pertama."
+            action={
+              <Link href="/wisata" className={ACTION_LINK}>
+                Semua destinasi <ArrowUpRight className="h-4 w-4" aria-hidden />
+              </Link>
+            }
           />
-          <div className="grid md:grid-cols-3 gap-6">
-            <Reveal delay={0}>
-            <div className="rounded-2xl bg-white/70 border border-forest-200/60 shadow-sm hover:shadow-lg hover:-translate-y-1 transition p-8 text-center h-full">
-              <div className="inline-flex h-14 w-14 items-center justify-center rounded-full bg-forest-100 text-forest-700 mb-4">
-                <svg className="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a2 2 0 01-2.828 0l-4.243-4.243a8 8 0 1111.314 0zM15 11a3 3 0 11-6 0 3 3 0 016 0z" />
-                </svg>
-              </div>
-              <h3 className="font-bold text-lg text-forest-800 mb-2">Lokasi Strategis</h3>
-              <p className="text-sm text-slate-600">
-                Terletak di kaki Gunung Ciremai, {site.location.village}, {site.location.province}. Akses jalan baik, kontur tanah subur, dan alam yang asri.
-              </p>
-            </div>
-            </Reveal>
-            <Reveal delay={100}>
-            <div className="rounded-2xl bg-white/70 border border-forest-200/60 shadow-sm hover:shadow-lg hover:-translate-y-1 transition p-8 text-center h-full">
-              <div className="inline-flex h-14 w-14 items-center justify-center rounded-full bg-forest-100 text-forest-700 mb-4">
-                {/*
-                  Ikon tanaman (daun bertangkai + tunas). Sebelumnya kartu ini
-                  memakai ikon tanda seru dalam lingkaran yang tidak berkaitan
-                  dengan "Kampung Herbal", sehingga maknanya membingungkan.
-                */}
-                <svg className="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 21v-6" />
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15c0-4.5 3-7.5 8-8-.5 5-3.5 8-8 8z" />
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15c0-3.5-2.5-6-7-6.5.5 4 3 6.5 7 6.5z" />
-                </svg>
-              </div>
-              <h3 className="font-bold text-lg text-forest-800 mb-2">Kampung Herbal</h3>
-              <p className="text-sm text-slate-600">
-                Ragam tanaman obat tradisional dibudidayakan warga sebagai edukasi kesehatan alami dan produk unggulan desa.
-              </p>
-            </div>
-            </Reveal>
-            <Reveal delay={200}>
-            <div className="rounded-2xl bg-white/70 border border-forest-200/60 shadow-sm hover:shadow-lg hover:-translate-y-1 transition p-8 text-center h-full">
-              <div className="inline-flex h-14 w-14 items-center justify-center rounded-full bg-forest-100 text-forest-700 mb-4">
-                <svg className="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438 3.42 3.42 0 00.806-1.946 3.42 3.42 0 013.138-3.138z" />
-                </svg>
-              </div>
-              <h3 className="font-bold text-lg text-forest-800 mb-2">Berprestasi</h3>
-              <p className="text-sm text-slate-600">
-                Peraih Anugerah Pesona Indonesia 2017, Desa Binaan Konservasi 2018, hingga 75 Besar ADWI 2023.
-              </p>
-            </div>
-            </Reveal>
-          </div>
-        </div>
-      </section>
-
-      {/* BERITA TERBARU */}
-      <section className="py-20 md:py-24">
-        <div className="max-w-7xl mx-auto px-6">
-          <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4 mb-10">
-            <SectionHeading
-              align="left"
-              eyebrow="Berita"
-              title="Berita Terbaru"
-              subtitle="Cerita dan dokumentasi kegiatan desa, wisata, dan pemberdayaan masyarakat."
-              className="mb-0"
-            />
-            <Link
-              href="/bic/artikel"
-              className="inline-flex items-center gap-1.5 text-forest-600 hover:text-clay-500 hover:font-semibold font-medium whitespace-nowrap transition-colors"
-            >
-              Semua Berita <span aria-hidden>→</span>
-            </Link>
-          </div>
-          <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3 items-stretch">
-            {articles.map((a, i) => (
-              <Reveal key={a.slug} delay={(i % 3) * 100} className="h-full">
-              <Link href={`/bic/artikel/${a.slug}`} className="group block h-full">
-                <article className="h-full flex flex-col rounded-2xl overflow-hidden bg-white/80 border border-forest-200/60 shadow-sm hover:shadow-lg hover:-translate-y-1 transition-all duration-300">
-                  <div className="relative">
+          <div className="mt-10 grid gap-5 lg:grid-cols-12">
+            {featured && (
+              <Reveal className="lg:col-span-7">
+                <Link
+                  href={`/wisata/${featured.slug}`}
+                  className="group relative flex min-h-[26rem] overflow-hidden rounded-[2rem] bg-forest-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-500 focus-visible:ring-offset-2 md:min-h-[30rem]"
+                >
+                  <ImageWithSkeleton
+                    src={fotoDestinasi(featured)}
+                    alt={featured.title}
+                    priority
+                    className="absolute inset-0 h-full"
+                  />
+                  <span
+                    aria-hidden
+                    className="absolute inset-0 bg-gradient-to-t from-forest-950/90 via-forest-950/20 to-transparent"
+                  />
+                  <div className="relative flex w-full flex-col justify-end p-7 text-white md:p-9">
+                    <span className="w-fit rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[0.62rem] font-semibold uppercase tracking-[0.2em] backdrop-blur-sm">
+                      {featured.kategori}
+                    </span>
+                    <h3 className="mt-4 font-display text-3xl leading-tight text-white md:text-4xl">
+                      {featured.title}
+                    </h3>
+                    <p className="mt-2 line-clamp-2 max-w-lg text-sm leading-relaxed text-white/80">
+                      {featured.excerpt}
+                    </p>
+                    <span className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-white">
+                      Lihat destinasi
+                      <ArrowRight
+                        className="h-4 w-4 transition-transform group-hover:translate-x-1"
+                        aria-hidden
+                      />
+                    </span>
+                  </div>
+                </Link>
+              </Reveal>
+            )}
+            <div className="grid gap-5 lg:col-span-5 lg:grid-rows-2">
+              {wisataLain.map((w, i) => (
+                <Reveal key={w.slug} delay={(i + 1) * 80} className="h-full">
+                  <Link
+                    href={`/wisata/${w.slug}`}
+                    className="group relative flex h-full min-h-[13.5rem] overflow-hidden rounded-[2rem] bg-forest-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-500 focus-visible:ring-offset-2"
+                  >
                     <ImageWithSkeleton
-                      src={assetUrl(a.cover)}
-                      alt={a.title}
-                      className="aspect-[16/10] overflow-hidden group-hover:scale-105 transition-transform duration-300"
+                      src={fotoDestinasi(w)}
+                      alt={w.title}
+                      className="absolute inset-0 h-full"
                     />
                     <span
-                      className={`absolute top-3 left-3 rounded-full px-3 py-1 text-xs font-semibold ${
-                        a.origin === "berita"
-                          ? "bg-forest-100 text-forest-700"
-                          : "bg-clay-100 text-clay-500"
-                      }`}
+                      aria-hidden
+                      className="absolute inset-0 bg-gradient-to-t from-forest-950/90 via-forest-950/15 to-transparent"
+                    />
+                    <div className="relative flex w-full flex-col justify-end p-6 text-white">
+                      <span className="text-[0.62rem] font-semibold uppercase tracking-[0.2em] text-gold-400">
+                        {w.kategori}
+                      </span>
+                      <div className="mt-1 flex items-end justify-between gap-4">
+                        <h3 className="font-display text-2xl leading-tight text-white">{w.title}</h3>
+                        <span
+                          aria-hidden
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/30 bg-white/10 transition-colors group-hover:bg-white group-hover:text-forest-900"
+                        >
+                          <ArrowUpRight className="h-4 w-4" />
+                        </span>
+                      </div>
+                    </div>
+                  </Link>
+                </Reveal>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="bg-white py-20 md:py-28">
+        <div className="mx-auto grid max-w-7xl items-center gap-12 px-6 lg:grid-cols-12">
+          <Reveal className="lg:col-span-6">
+            <figure>
+              <div className="overflow-hidden rounded-[2rem] bg-forest-100">
+                <img
+                  src={assetUrl("/_brand/tentang-bantaragung.webp")}
+                  alt="Warga Desa Bantaragung memasak bubur syura bersama dalam tradisi Nyura"
+                  loading="lazy"
+                  decoding="async"
+                  className="aspect-[4/3] w-full object-cover"
+                />
+              </div>
+              <figcaption className="mt-3 text-xs text-slate-500">
+                Tradisi Nyura, memasak bubur syura bersama warga Desa Bantaragung.
+              </figcaption>
+            </figure>
+          </Reveal>
+          <div className="lg:col-span-6">
+            <p className="flex items-center gap-3 text-[0.68rem] font-semibold uppercase tracking-[0.22em] text-forest-600">
+              <span aria-hidden className="h-px w-8 bg-clay-500" />
+              Tentang Bantaragung
+            </p>
+            <h2 className="mt-4 font-display text-3xl leading-[1.08] text-forest-900 md:text-5xl">
+              Desa yang tumbuh dari lereng, sawah, dan hutan.
+            </h2>
+            <p className="mt-5 text-base leading-relaxed text-slate-600">
+              Desa Wisata Bantaragung dikembangkan untuk memajukan perekonomian dan kualitas SDM
+              warga. Seluruh masyarakat terlibat dalam pengelolaan alam, budaya, dan ekonomi kreatif.
+            </p>
+            <p className="mt-3 text-base leading-relaxed text-slate-600">
+              Berada di kaki Gunung Ciremai, Bantaragung menawarkan wisata alam, edukasi, budaya,
+              serta kampung herbal yang dikelola bersama Pokdarwis.
+            </p>
+            <dl className="mt-8 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-forest-200/70 bg-forest-200/70 sm:grid-cols-4">
+              {statistik.map((s) => (
+                <div key={s.label} className="flex flex-col-reverse bg-sand-50 px-4 py-5">
+                  <dt className="mt-1 text-xs font-medium text-slate-500">{s.label}</dt>
+                  <dd className="font-display text-3xl leading-none text-forest-900">{s.value}</dd>
+                </div>
+              ))}
+            </dl>
+            <Link href="/tentang" className={`${ACTION_LINK} mt-8`}>
+              Kenali Bantaragung <ArrowUpRight className="h-4 w-4" aria-hidden />
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      <section className="bg-sand-50 py-20 md:py-28">
+        <div className="mx-auto max-w-7xl px-6">
+          <SectionHead
+            eyebrow="Kabar desa"
+            title="Catatan terbaru dari desa."
+            body="Cerita dan dokumentasi kegiatan desa, wisata, dan pemberdayaan masyarakat."
+            action={
+              <Link href="/bic/artikel" className={ACTION_LINK}>
+                Semua berita <ArrowUpRight className="h-4 w-4" aria-hidden />
+              </Link>
+            }
+          />
+          <div className="mt-10 grid gap-10 lg:grid-cols-12">
+            {leadArticle && (
+              <Reveal className="lg:col-span-7">
+                <Link href={`/bic/artikel/${leadArticle.slug}`} className="group block">
+                  <div className="overflow-hidden rounded-3xl border border-forest-200/60 bg-white/60">
+                    <ImageWithSkeleton
+                      src={assetUrl(leadArticle.cover)}
+                      alt={leadArticle.title}
+                      aspectRatio="video"
+                      className="transition-transform duration-500 group-hover:scale-[1.03]"
+                    />
+                  </div>
+                  <div className="mt-5 flex flex-wrap items-center gap-2 text-sm text-slate-500">
+                    <span className="rounded-full bg-forest-100 px-3 py-1 text-xs font-semibold text-forest-700">
+                      {leadArticle.origin === "berita" ? "Berita desa" : "KKN-PPM UGM"}
+                    </span>
+                    <span>{tanggal(leadArticle.date)}</span>
+                  </div>
+                  <h3 className="mt-2 font-display text-2xl leading-tight text-forest-900 transition-colors group-hover:text-clay-600 md:text-3xl">
+                    {leadArticle.title}
+                  </h3>
+                  <p className="mt-2 max-w-2xl text-slate-600">{leadArticle.excerpt}</p>
+                </Link>
+              </Reveal>
+            )}
+            <div className="lg:col-span-5">
+              <div className="divide-y divide-forest-200/70 border-y border-forest-200/70">
+                {moreArticles.map((a, i) => (
+                  <Reveal key={a.slug} delay={i * 80}>
+                    <Link
+                      href={`/bic/artikel/${a.slug}`}
+                      className="group grid grid-cols-[6rem_1fr] items-center gap-4 py-5"
                     >
-                      {a.origin === "berita" ? "Berita Desa" : "KKN-PPM UGM"}
-                    </span>
-                  </div>
-                  <div className="flex flex-1 flex-col p-5 gap-2">
-                    <p className="text-sm text-slate-500">
-                      {new Date(a.date).toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })}
-                      <span aria-hidden> | </span>
-                      {a.author || "Admin"}
-                    </p>
-                    <h3 className="font-semibold text-forest-800 line-clamp-2">{a.title}</h3>
-                    <p className="text-sm text-slate-600 line-clamp-2 flex-1">{a.excerpt}</p>
-                    <span className="mt-auto pt-2 inline-flex items-center gap-1 text-forest-600 text-sm font-medium transition-colors duration-200 group-hover:text-clay-600">
-                      Selengkapnya <span aria-hidden className="transition-transform group-hover:translate-x-0.5">→</span>
-                    </span>
-                  </div>
-                </article>
-              </Link>
-              </Reveal>
-            ))}
+                      <ImageWithSkeleton
+                        src={assetUrl(a.cover)}
+                        alt={a.title}
+                        aspectRatio="square"
+                        className="rounded-2xl"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-xs text-slate-500">{tanggal(a.date)}</p>
+                        <h3 className="mt-1 line-clamp-2 font-display text-lg leading-snug text-forest-900 transition-colors group-hover:text-clay-600">
+                          {a.title}
+                        </h3>
+                      </div>
+                    </Link>
+                  </Reveal>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* DESTINASI UNGGULAN */}
-      <section className="py-20 md:py-24 bg-white/50">
-        <div className="max-w-7xl mx-auto px-6">
-          <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4 mb-10">
-            <SectionHeading
-              align="left"
-              eyebrow="Destinasi"
-              title="Destinasi Unggulan"
-              subtitle="Tiga destinasi unggulan pilihan: air terjun, kopi scenic, dan terasering ikonik Bantaragung."
-              className="mb-0"
-            />
-            <Link
-              href="/wisata"
-              className="inline-flex items-center gap-1.5 text-forest-600 hover:text-clay-500 hover:font-semibold font-medium whitespace-nowrap transition-colors"
-            >
-              Selengkapnya <span aria-hidden>→</span>
-            </Link>
-          </div>
-          <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3 items-stretch">
-            {wisata.map((w, i) => (
-              <Reveal key={w.slug} delay={(i % 3) * 100} className="h-full">
-              <Link href={`/wisata/${w.slug}`} className="group block h-full">
-                <div className="flex flex-col h-full rounded-2xl overflow-hidden bg-white/80 border border-forest-200/60 shadow-sm hover:shadow-lg hover:-translate-y-1 transition-all duration-300">
-                  <ImageWithSkeleton
-                    src={assetUrl(w.cover)}
-                    alt={w.title}
-                    className="aspect-[16/10] overflow-hidden group-hover:scale-105 transition-transform duration-300"
-                  />
-                  <div className="flex flex-1 flex-col p-5 gap-2">
-                    <h3 className="font-semibold text-forest-800 line-clamp-2">{w.title}</h3>
-                    <p className="text-sm text-slate-600 line-clamp-2 flex-1">{w.excerpt}</p>
-                    <span className="mt-auto pt-2 inline-flex items-center gap-1 text-forest-600 text-sm font-medium transition-colors duration-200 group-hover:text-clay-600">
-                      Selengkapnya <span aria-hidden className="transition-transform group-hover:translate-x-0.5">→</span>
-                    </span>
-                  </div>
-                </div>
-              </Link>
-              </Reveal>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* KAMPUNG HERBAL */}
-      <section className="py-20 md:py-24 bg-forest-50/50">
-        <div className="max-w-7xl mx-auto px-6">
-          <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4 mb-10">
-            <SectionHeading
-              align="left"
-              eyebrow="Kampung Herbal"
-              title="Taman Tanaman Herbal"
-              subtitle="Ribuan tanaman obat dibudidayakan warga di Kampung Herbal Mertasela sebagai edukasi dan ekonomi kreatif."
-              className="mb-0"
-            />
-            <Link
-              href="/b2h"
-              className="inline-flex items-center gap-1.5 text-forest-600 hover:text-clay-500 hover:font-semibold font-medium whitespace-nowrap transition-colors"
-            >
-              Jelajahi B2H <span aria-hidden>→</span>
-            </Link>
-          </div>
-          <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3 items-stretch">
-            {herbal.map((h, i) => (
-              <Reveal key={h.slug} delay={(i % 3) * 100} className="h-full">
-              <Link href={`/b2h/katalog/${h.slug}`} className="group block h-full">
-                <div className="flex flex-col h-full rounded-2xl overflow-hidden bg-white/80 border border-forest-200/60 shadow-sm hover:shadow-lg hover:-translate-y-1 transition-all duration-300">
-                  <ImageWithSkeleton
-                    src={assetUrl(h.cover)}
-                    alt={h.name}
-                    className="aspect-[16/10] overflow-hidden group-hover:scale-105 transition-transform duration-300"
-                  />
-                  <div className="flex flex-1 flex-col p-5 gap-2">
-                    <h3 className="font-semibold text-forest-800 line-clamp-2">{h.name}</h3>
-                    <p className="text-xs italic text-forest-500">{h.latin}</p>
-                    <p className="text-sm text-slate-600 line-clamp-2 flex-1">{h.excerpt}</p>
-                    <span className="mt-auto pt-2 inline-flex items-center gap-1 text-forest-600 text-sm font-medium transition-colors duration-200 group-hover:text-clay-600">
-                      Selengkapnya <span aria-hidden className="transition-transform group-hover:translate-x-0.5">→</span>
-                    </span>
-                  </div>
-                </div>
-              </Link>
-              </Reveal>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* PRESTASI */}
-      <section className="py-20 md:py-24 bg-forest-950">
-        <div className="max-w-7xl mx-auto px-6">
-          <SectionHeading
+      <section className="bg-forest-950 py-20 text-white md:py-28">
+        <div className="mx-auto max-w-7xl px-6">
+          <SectionHead
             tone="dark"
             eyebrow="Prestasi"
-            title="Penghargaan Desa"
-            subtitle="Pencapaian yang memperkuat identitas Bantaragung sebagai desa wisata inovatif dan berkelanjutan."
+            title="Penghargaan yang tumbuh dari kerja bersama."
+            body="Pencapaian yang memperkuat identitas Bantaragung sebagai desa wisata yang inovatif dan berkelanjutan."
           />
           <PrestasiSlider items={prestasi} />
         </div>
       </section>
 
-      {/* PETA DIGITAL */}
-      <section className="py-20 md:py-24">
-        <div className="max-w-7xl mx-auto px-6">
-          <div className="rounded-3xl bg-white/70 border border-forest-200/60 shadow-sm p-10 md:p-14 flex flex-col lg:flex-row items-center gap-10">
-            <div className="flex-1 space-y-5">
-              <SectionHeading
-                align="left"
-                eyebrow="Peta Digital"
-                title="Jelajahi Bantaragung dari Peta"
-                subtitle="Temukan setiap destinasi, titik kampung herbal, hingga fasilitas umum melalui Peta Digital Interaktif (BMC) yang dibuat warga untuk wisatawan."
-                className="mb-0"
-              />
-              <Link
-                href="/bmc"
-                className="inline-flex items-center gap-2 bg-clay-500 hover:bg-clay-600 text-white px-7 py-3.5 rounded-full font-semibold transition-all hover:scale-[1.02] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-clay-400 focus-visible:ring-offset-2"
-              >
-                Buka Peta Digital <span aria-hidden>→</span>
-              </Link>
-            </div>
-            <div className="flex-1 w-full">
-              <ImageWithSkeleton
-                src={assetUrl(petaImage)}
-                alt="Peta Digital Bantaragung"
-                aspectRatio="video"
-                className="rounded-2xl border border-forest-200/60"
-              />
+      <section className="bg-white py-20 md:py-28">
+        <div className="mx-auto max-w-7xl px-6">
+          <div className="grid gap-8 lg:grid-cols-12">
+            <Reveal className="lg:col-span-5">
+              <div className="relative flex h-full flex-col overflow-hidden rounded-[2rem] bg-forest-900 p-8 text-white md:p-10">
+                <img
+                  src={assetUrl("/_brand/sprig-herbal.svg")}
+                  alt=""
+                  aria-hidden
+                  className="pointer-events-none absolute -bottom-8 -right-10 w-64 opacity-20"
+                />
+                <p className="text-[0.68rem] font-semibold uppercase tracking-[0.22em] text-gold-400">
+                  Kampung Herbal Mertasela
+                </p>
+                <h2 className="mt-4 max-w-sm font-display text-3xl leading-tight text-white md:text-4xl">
+                  Taman obat yang dirawat warga.
+                </h2>
+                <p className="mt-4 max-w-sm text-sm leading-relaxed text-white/70 md:text-base">
+                  Ragam tanaman obat dibudidayakan di Kampung Herbal Mertasela sebagai edukasi
+                  kesehatan alami dan produk ekonomi kreatif desa.
+                </p>
+                <div className="mt-auto pt-8">
+                  <Link
+                    href="/b2h"
+                    className="inline-flex items-center gap-2 rounded-full border border-white/25 px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:ring-offset-2 focus-visible:ring-offset-forest-900"
+                  >
+                    Buka katalog herbal <ArrowRight className="h-4 w-4" aria-hidden />
+                  </Link>
+                </div>
+              </div>
+            </Reveal>
+            <div className="lg:col-span-7">
+              <div className="divide-y divide-forest-200/70 border-y border-forest-200/70">
+                {herbalUnggulan.map((h, i) => (
+                  <Reveal key={h.slug} delay={i * 70}>
+                    <Link
+                      href={`/b2h/katalog/${h.slug}`}
+                      className="group flex items-center gap-5 py-5"
+                    >
+                      <ImageWithSkeleton
+                        src={assetUrl(h.cover)}
+                        alt={h.name}
+                        aspectRatio="square"
+                        className="h-20 w-20 shrink-0 rounded-full"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <h3 className="font-display text-xl leading-tight text-forest-900 transition-colors group-hover:text-clay-600">
+                          {h.name}
+                        </h3>
+                        <p className="text-xs italic text-forest-500">{h.latin}</p>
+                        <p className="mt-1 line-clamp-2 text-sm text-slate-600">{h.excerpt}</p>
+                      </div>
+                      <span
+                        aria-hidden
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-forest-200 text-forest-600 transition-colors group-hover:border-clay-500 group-hover:bg-clay-500 group-hover:text-white"
+                      >
+                        <ArrowRight className="h-4 w-4" />
+                      </span>
+                    </Link>
+                  </Reveal>
+                ))}
+              </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* CTA FINAL */}
-      <section className="bg-forest-950 text-white">
-        <div className="max-w-7xl mx-auto px-6 py-20 md:py-24 text-center space-y-8">
-          <h2 className="font-display font-bold text-white text-3xl md:text-4xl">
-            Mulai Jelajahi Desa Bantaragung
-          </h2>
-          <p className="text-lg text-white/80 max-w-2xl mx-auto">
-            Temukan pengalaman wisata, peta digital, hingga UMKM dan homestay unggulan warga dalam satu platform untuk seluruh potensi desa.
+      <section className="bg-sand-50 py-20 md:py-28">
+        <div className="mx-auto max-w-7xl px-6">
+          <div className="grid gap-8 lg:grid-cols-12 lg:items-stretch">
+            <div className="relative flex flex-col overflow-hidden rounded-[2rem] bg-forest-900 p-8 text-white md:p-10 lg:col-span-5">
+              <img
+                src={assetUrl("/_brand/kontur-bantaragung.svg")}
+                alt=""
+                aria-hidden
+                className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-15"
+              />
+              <div className="relative flex h-full flex-col">
+                <p className="text-[0.68rem] font-semibold uppercase tracking-[0.22em] text-gold-400">
+                  Peta Digital
+                </p>
+                <h2 className="mt-4 font-display text-3xl leading-tight text-white md:text-4xl">
+                  Semua lokasi penting desa, dalam satu peta.
+                </h2>
+                <p className="mt-4 max-w-sm text-sm leading-relaxed text-white/70 md:text-base">
+                  {totalPeta} peta warga mencakup destinasi, kampung herbal, homestay, UMKM, hingga
+                  titik rawan longsor.
+                </p>
+                <div className="mt-auto pt-8">
+                  <Link
+                    href="/bmc"
+                    className="inline-flex items-center gap-2 rounded-full bg-clay-500 px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-clay-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-clay-400 focus-visible:ring-offset-2 focus-visible:ring-offset-forest-900"
+                  >
+                    Buka Peta Digital <ArrowRight className="h-4 w-4" aria-hidden />
+                  </Link>
+                </div>
+              </div>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2 lg:col-span-7">
+              {petaKategori.map((c, i) => (
+                <Reveal key={c.id} delay={i * 50}>
+                  <Link
+                    href="/bmc"
+                    className="group flex h-full flex-col rounded-2xl border border-forest-200/70 bg-white/80 p-5 transition-colors hover:border-forest-300 hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-500"
+                  >
+                    <span className="flex items-center justify-between gap-3">
+                      <span className="font-semibold text-forest-900">{c.name}</span>
+                      <ArrowUpRight
+                        className="h-4 w-4 shrink-0 text-forest-400 transition-colors group-hover:text-clay-600"
+                        aria-hidden
+                      />
+                    </span>
+                    <span className="mt-1 line-clamp-2 text-sm text-slate-600">{c.description}</span>
+                    <span className="mt-3 text-xs font-semibold uppercase tracking-[0.16em] text-forest-500">
+                      {c.maps.length} peta
+                    </span>
+                  </Link>
+                </Reveal>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="relative overflow-hidden bg-forest-950 text-white">
+        <img
+          src={assetUrl("/_brand/kontur-bantaragung.svg")}
+          alt=""
+          aria-hidden
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-10"
+        />
+        <div className="relative mx-auto max-w-7xl px-6 py-20 text-center md:py-28">
+          <p className="text-[0.68rem] font-semibold uppercase tracking-[0.24em] text-gold-400">
+            Mulai dari sini
           </p>
-          <div className="flex flex-wrap justify-center gap-4">
+          <h2 className="mt-4 font-display text-4xl leading-tight text-white md:text-6xl">
+            Rencanakan kunjungan Anda.
+          </h2>
+          <p className="mx-auto mt-4 max-w-2xl text-white/75">
+            Temukan pengalaman wisata, peta digital, hingga UMKM dan homestay warga dalam satu
+            platform untuk seluruh potensi desa.
+          </p>
+          <div className="mt-8 flex flex-wrap justify-center gap-4">
             <Link
               href="/bmc"
-              className="inline-flex items-center bg-clay-500 hover:bg-clay-600 text-white px-7 py-3.5 rounded-full font-semibold transition-all hover:scale-[1.02] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-clay-400 focus-visible:ring-offset-2"
+              className="inline-flex items-center rounded-full bg-clay-500 px-7 py-3.5 font-semibold text-white transition-colors hover:bg-clay-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-clay-400 focus-visible:ring-offset-2 focus-visible:ring-offset-forest-950"
             >
               Peta Digital
             </Link>
             <Link
               href="/bdb"
-              className="inline-flex items-center border-2 border-white/70 text-white px-7 py-3.5 rounded-full font-semibold hover:bg-white/10 transition-colors"
+              className="inline-flex items-center rounded-full border border-white/40 px-7 py-3.5 font-semibold text-white transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:ring-offset-2 focus-visible:ring-offset-forest-950"
             >
-              UMKM & Homestay
+              UMKM &amp; Homestay
             </Link>
             <Link
               href="/kontak"
-              className="inline-flex items-center border-2 border-white/70 text-white px-7 py-3.5 rounded-full font-semibold hover:bg-white/10 transition-colors"
+              className="inline-flex items-center rounded-full border border-white/40 px-7 py-3.5 font-semibold text-white transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:ring-offset-2 focus-visible:ring-offset-forest-950"
             >
               Hubungi Kami
             </Link>

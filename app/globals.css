@@ -232,6 +232,25 @@ body {
   animation: vb-slow-zoom 16s ease-in-out infinite alternate;
 }
 
+/* Garis judul tumbuh dari kiri, meniru kontur yang digambar. */
+@keyframes vb-rule {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+.animate-rule {
+  transform-origin: left;
+  animation: vb-rule 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Foto hero muncul dari bawah seperti tirai terasering. */
+@keyframes vb-arch-in {
+  from { clip-path: inset(0 0 100% 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+.animate-arch-in {
+  animation: vb-arch-in 1.1s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @keyframes vb-gradient-pan {
   0% { background-position: 0% 50%; }
   100% { background-position: 100% 50%; }
@@ -288,12 +307,21 @@ body {
   }
 }
 
+@media (scripting: none) {
+  [data-reveal] {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-float,
   .animate-fade-up,
   .animate-slow-zoom,
   .animate-gradient-pan,
   .animate-shine,
+  .animate-rule,
+  .animate-arch-in,
   [data-stagger] > * {
     animation: none !important;
   }

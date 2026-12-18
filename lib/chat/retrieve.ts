@@ -167,7 +167,7 @@ const SYNONYMS: Record<string, string[]> = {
     arah: ["lokasi", "rute", "maps"],
     lokasinya: ["lokasi", "alamat"],
     alamat: ["lokasi", "arah"],
-    tanaman: ["herbal", "togа", "toga"],
+    tanaman: ["herbal", "toga", "toga"],
     obat: ["herbal", "jamu", "khasiat"],
     khasiat: ["manfaat", "herbal"],
     manfaat: ["khasiat", "herbal"],

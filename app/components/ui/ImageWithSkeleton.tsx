@@ -1,90 +1,65 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useCallback, useState } from "react";
 
 interface ImageWithSkeletonProps {
     src: string;
     alt: string;
     className?: string;
     aspectRatio?: "square" | "video" | "portrait" | "auto";
+    priority?: boolean;
 }
+
+const ASPECT_CLASSES = {
+    square: "aspect-square",
+    video: "aspect-video",
+    portrait: "aspect-[3/4]",
+    auto: "",
+};
 
 export default function ImageWithSkeleton({
     src,
     alt,
     className = "",
     aspectRatio = "auto",
+    priority = false,
 }: ImageWithSkeletonProps) {
-    return (
-        <SkeletonImage
-            key={src}
-            src={src}
-            alt={alt}
-            className={className}
-            aspectRatio={aspectRatio}
-        />
-    );
-}
-
-function SkeletonImage({
-    src,
-    alt,
-    className = "",
-    aspectRatio = "auto",
-}: ImageWithSkeletonProps) {
-    const [isLoaded, setIsLoaded] = useState(false);
     const [hasError, setHasError] = useState(false);
+    const handleError = useCallback(() => setHasError(true), []);
 
-    const aspectRatioClasses = {
-        square: "aspect-square",
-        video: "aspect-video",
-        portrait: "aspect-[3/4]",
-        auto: "",
-    };
-
-    const handleLoad = useCallback(() => {
-        setIsLoaded(true);
-    }, []);
-
-    const handleError = useCallback(() => {
-        setHasError(true);
-    }, []);
+    const positioned = /(^|\s)(absolute|fixed|sticky)(\s|$)/.test(className);
+    const aspectClass = ASPECT_CLASSES[aspectRatio];
 
     return (
-        <div className={`relative overflow-hidden ${className}`}>
-            {/* Skeleton Loader */}
-            {!isLoaded && !hasError && (
-                <div
-                    className={`absolute inset-0 bg-gradient-to-r from-slate-200 via-slate-100 to-slate-200 animate-shimmer ${aspectRatioClasses[aspectRatio]}`}
-                    style={{
-                        backgroundSize: "200% 100%",
-                    }}
-                />
-            )}
-
-            {/* Actual Image */}
-            {!hasError && (
-                <img
-                    src={src}
-                    alt={alt}
-                    loading="lazy"
-                    decoding="async"
-                    className={`w-full h-full object-cover transition-opacity duration-300 ${isLoaded ? "opacity-100" : "opacity-0"
-                        }`}
-                    onLoad={handleLoad}
-                    onError={handleError}
-                />
-            )}
-
-            {/* Error State */}
-            {hasError && (
-                <div className="absolute inset-0 flex items-center justify-center bg-slate-100">
+        <div
+            className={`${positioned ? "" : "relative"} isolate overflow-hidden ${aspectClass} ${className}`}
+        >
+            {!hasError ? (
+                <>
+                    <div
+                        aria-hidden
+                        className="pointer-events-none absolute inset-0 animate-shimmer bg-gradient-to-r from-slate-200 via-slate-100 to-slate-200"
+                        style={{ backgroundSize: "200% 100%" }}
+                    />
+                    <img
+                        src={src}
+                        alt={alt}
+                        loading={priority ? "eager" : "lazy"}
+                        fetchPriority={priority ? "high" : "auto"}
+                        decoding="async"
+                        onError={handleError}
+                        className="relative z-10 h-full w-full object-cover"
+                    />
+                </>
+            ) : (
+                <div className="absolute inset-0 flex items-center justify-center bg-slate-100" role="img" aria-label={alt}>
                     <div className="text-center text-slate-400">
                         <svg
                             className="w-12 h-12 mx-auto mb-2"
                             fill="none"
                             stroke="currentColor"
                             viewBox="0 0 24 24"
+                            aria-hidden
                         >
                             <path
                                 strokeLinecap="round"
