@@ -1,12 +1,14 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useState, type CSSProperties } from "react";
 
 interface ImageWithSkeletonProps {
     src: string;
     alt: string;
     className?: string;
-    aspectRatio?: "square" | "video" | "portrait" | "auto";
+    imgClassName?: string;
+    imgStyle?: CSSProperties;
+    aspectRatio?: "square" | "video" | "portrait" | "poster" | "auto";
     priority?: boolean;
 }
 
@@ -14,6 +16,7 @@ const ASPECT_CLASSES = {
     square: "aspect-square",
     video: "aspect-video",
     portrait: "aspect-[3/4]",
+    poster: "aspect-[4/5]",
     auto: "",
 };
 
@@ -21,6 +24,8 @@ export default function ImageWithSkeleton({
     src,
     alt,
     className = "",
+    imgClassName = "",
+    imgStyle,
     aspectRatio = "auto",
     priority = false,
 }: ImageWithSkeletonProps) {
@@ -48,7 +53,8 @@ export default function ImageWithSkeleton({
                         fetchPriority={priority ? "high" : "auto"}
                         decoding="async"
                         onError={handleError}
-                        className="relative z-10 h-full w-full object-cover"
+                        style={imgStyle}
+                        className={`relative z-10 h-full w-full object-cover ${imgClassName}`}
                     />
                 </>
             ) : (

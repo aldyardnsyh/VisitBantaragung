@@ -301,6 +301,65 @@ body {
   animation: vb-greet-in 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+/* ===== Ornamen hidup: kontur tergambar, mengalir pelan, daun bergoyang ===== */
+@keyframes vb-draw {
+  from { stroke-dashoffset: var(--vb-dash, 400); }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes vb-drift {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(-16px, -10px, 0); }
+}
+@keyframes vb-sway {
+  0%, 100% { transform: rotate(-1.6deg); }
+  50% { transform: rotate(1.8deg); }
+}
+@keyframes vb-spin-slow {
+  to { transform: rotate(360deg); }
+}
+@keyframes vb-rise {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes vb-progress {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+.vb-draw {
+  animation: vb-draw 1.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Ranting kecil di kicker seksi: digambar per helai saat halaman tampil. */
+.vb-sprig path {
+  stroke-dasharray: 44;
+  stroke-dashoffset: 44;
+  animation: vb-draw 1.1s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.vb-sprig path:nth-child(2) { animation-delay: 0.16s; }
+.vb-sprig path:nth-child(3) { animation-delay: 0.28s; }
+.vb-sprig path:nth-child(4) { animation-delay: 0.4s; }
+
+.animate-drift {
+  animation: vb-drift 22s ease-in-out infinite;
+  will-change: transform;
+}
+.animate-sway {
+  transform-origin: 50% 100%;
+  animation: vb-sway 10s ease-in-out infinite;
+}
+.animate-spin-slow {
+  transform-origin: center;
+  animation: vb-spin-slow 56s linear infinite;
+}
+.animate-rise {
+  animation: vb-rise 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.animate-progress {
+  transform-origin: left;
+  animation: vb-progress 6.5s linear both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-greet-in {
     animation: none !important;
@@ -322,7 +381,18 @@ body {
   .animate-shine,
   .animate-rule,
   .animate-arch-in,
+  .animate-drift,
+  .animate-sway,
+  .animate-spin-slow,
+  .animate-rise,
+  .animate-progress,
+  .vb-draw,
+  .vb-sprig path,
   [data-stagger] > * {
     animation: none !important;
+  }
+  .vb-draw,
+  .vb-sprig path {
+    stroke-dashoffset: 0 !important;
   }
 }
