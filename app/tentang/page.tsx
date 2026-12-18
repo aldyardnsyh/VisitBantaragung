@@ -5,6 +5,7 @@ import SectionHeading from "@/app/components/ui/SectionHeading";
 import Reveal from "@/app/components/ui/Reveal";
 import ContactSection from "@/app/kontak/ContactSection";
 import { loadJSON, getPublicContact } from "@/lib/content";
+import { getPrestasiItems } from "@/lib/prestasi";
 
 interface ProfileContent {
   overview: string;
@@ -32,6 +33,7 @@ export const metadata: Metadata = {
 
 export default function TentangPage() {
   const profile = loadJSON<ProfileContent>("settings/profile.json");
+  const prestasi = getPrestasiItems();
   // Satu sumber kontak untuk seluruh situs (lihat getPublicContact).
   const contact = getPublicContact();
   const mapsUrl = contact.googleMapsUrl;
@@ -148,20 +150,24 @@ export default function TentangPage() {
             />
           </Reveal>
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6 max-w-5xl mx-auto" data-stagger>
-            {profile.prestasi.map((p) => {
-              const year = p.match(/(19|20)\d{2}/)?.[0] ?? " - ";
-              return (
-                <div
-                  key={p}
-                  className="rounded-2xl bg-white/70 border border-forest-200/60 shadow-sm hover:shadow-md transition p-8 text-center"
-                >
-                  <div className="inline-flex h-16 w-16 items-center justify-center rounded-full bg-gold-400 text-forest-950 font-bold text-xl mx-auto mb-4">
-                    {year}
-                  </div>
-                  <p className="font-bold text-forest-800 leading-snug">{p}</p>
+            {prestasi.map((p) => (
+              <Link
+                key={`${p.source}-${p.year}-${p.title}`}
+                href={p.href}
+                className="group rounded-2xl bg-white/70 border border-forest-200/60 shadow-sm hover:shadow-md transition p-8 text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-500 focus-visible:ring-offset-2"
+              >
+                <div className="inline-flex h-16 w-16 items-center justify-center rounded-full bg-gold-400 text-forest-950 font-bold text-xl mx-auto mb-4">
+                  {p.year || "•"}
                 </div>
-              );
-            })}
+                <p className="font-bold text-forest-800 leading-snug">{p.title}</p>
+                {p.desc ? (
+                  <p className="mt-2 text-sm text-slate-600 line-clamp-3">{p.desc}</p>
+                ) : null}
+                <span className="mt-3 inline-block text-sm font-medium text-forest-600 group-hover:text-clay-600 transition-colors">
+                  {p.source === "berita" ? "Baca berita" : "Lihat profil"}
+                </span>
+              </Link>
+            ))}
           </div>
         </div>
       </section>

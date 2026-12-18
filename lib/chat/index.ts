@@ -14,6 +14,7 @@ import {
     loadJSON,
 } from "@/lib/content";
 import { isVillageCenter } from "@/lib/geo";
+import { getPrestasiItems } from "@/lib/prestasi";
 
 /**
  * Indeks pengetahuan chatbot.
@@ -429,7 +430,12 @@ export function buildIndex(): ChatIndex {
         if (profile.potensiFisik) facts["Potensi fisik"] = asList(profile.potensiFisik);
         if (profile.potensiNonFisik) facts["Potensi non-fisik"] = asList(profile.potensiNonFisik);
         if (profile.kearifanLokal) facts["Kearifan lokal & tradisi"] = asList(profile.kearifanLokal);
-        if (profile.prestasi) facts["Prestasi & penghargaan"] = asList(profile.prestasi);
+        const prestasi = getPrestasiItems();
+        if (prestasi.length) {
+            facts["Prestasi & penghargaan"] = prestasi
+                .map((p) => `${p.title}${p.year ? ` (${p.year})` : ""}`)
+                .join("; ");
+        }
         if (profile.fasilitasUmum) facts["Fasilitas umum"] = asList(profile.fasilitasUmum);
         facts["Lokasi"] = `${site.location.village}, Kec. ${site.location.district}, Kab. ${site.location.regency}, ${site.location.province}`;
         facts["Halaman"] = "/tentang";

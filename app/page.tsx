@@ -4,7 +4,9 @@ import { toJsonLd } from "@/lib/jsonld";
 import VisitorCounter from "@/app/components/ui/VisitorCounter";
 import SectionHeading from "@/app/components/ui/SectionHeading";
 import ImageWithSkeleton from "@/app/components/ui/ImageWithSkeleton";
+import PrestasiSlider from "@/app/components/ui/PrestasiSlider";
 import Reveal from "@/app/components/ui/Reveal";
+import { getPrestasiItems } from "@/lib/prestasi";
 import {
   getAllWisata,
   getAllHerbal,
@@ -15,13 +17,6 @@ import {
   getPublicContact,
 } from "@/lib/content";
 import type { Wisata, Herbal, Article } from "@/lib/content";
-
-const prestasiCards = [
-  { year: "2016", award: "Wana Lestari", desc: "Penghargaan pengelolaan hutan lestari" },
-  { year: "2017", award: "Anugerah Pesona Indonesia", desc: "Surga Tersembunyi Terpopuler" },
-  { year: "2018", award: "Desa Binaan Konservasi", desc: "Peringkat terbaik program konservasi" },
-  { year: "2023", award: "ADWI 2023", desc: "Kategori Digital dan Kreatif" },
-];
 
 export default function Home() {
   const site = getSiteSettings();
@@ -40,6 +35,7 @@ export default function Home() {
     ].slice(0, 3);
   const herbal: Herbal[] = getAllHerbal().slice(0, 3);
   const articles: Article[] = getRecentArticles(3);
+  const prestasi = getPrestasiItems(10);
   const petaImage = getMapsConfig().categories.flatMap((c) => c.maps).map((m) => m.image)[0] ?? "";
 
   const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://visitbantaragung.com";
@@ -360,19 +356,7 @@ export default function Home() {
             title="Penghargaan Desa"
             subtitle="Pencapaian yang memperkuat identitas Bantaragung sebagai desa wisata inovatif dan berkelanjutan."
           />
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
-            {prestasiCards.map((p, i) => (
-              <Reveal key={p.year} delay={(i % 4) * 100} className="h-full">
-                <div className="rounded-2xl bg-white/5 border border-white/10 p-8 text-center h-full">
-                  <div className="inline-flex h-16 w-16 items-center justify-center rounded-full bg-gold-400 text-forest-950 font-bold text-xl mx-auto mb-4">
-                    {p.year}
-                  </div>
-                  <h3 className="font-bold text-lg text-white mb-1">{p.award}</h3>
-                  <p className="text-sm text-white/70">{p.desc}</p>
-                </div>
-              </Reveal>
-            ))}
-          </div>
+          <PrestasiSlider items={prestasi} />
         </div>
       </section>
 
